@@ -25,8 +25,9 @@ import { jsonOrNull, newId, nowIso } from "../util";
  * "the tracker of a message" is per swipe ROW, not per position: the
  * SELECTED swipe is the `messages.active = 1` row, and the swipe-aware reads
  * ({@link listForActiveMessages}, {@link listForMessagesBefore}) resolve the
- * newest snapshot attached to that row. `pruneTo` retains the newest
- * snapshot per swipe row across the newest `keepLast` positions.
+ * newest snapshot attached to that row. `prune` retains the newest snapshot
+ * per swipe row for the chat's whole history — no position window — so
+ * undoing any run of messages can still fall back to a surviving tracker.
  */
 export class TrackerRepository {
   constructor(private readonly db: Database) {}
@@ -177,45 +178,31 @@ export class TrackerRepository {
 
   /**
    * Swipe-aware retention. Keeps the newest snapshot attached to EACH swipe
-   * row of the chat's newest `keepLast` message POSITIONS THAT CARRY A
-   * SNAPSHOT, deleting everything else. Counting tracked positions (rather
-   * than raw ones) is what makes the default `after_reply` cadence sane:
-   * snapshots land on assistant replies only, so the newest raw positions
-   * are `[user tail, assistant tail]` and a raw-position window would evict
-   * the previous turn's tracker. Paging over tracked positions instead keeps
-   * the `keepLast` most recent TRACKED turns.
+   * row of the chat, deleting everything else:
    *
-   * - rows with no `message_id` (legacy/manual runs) always go;
-   * - every snapshot at a tracked position older than the newest `keepLast`
-   *   tracked `messages.seq` goes — all swipes of that position included;
-   * - within a retained position, only the newest snapshot per `message_id`
-   *   survives: a swipe's current tracker, not its regeneration history.
+   * - rows with no `message_id` (legacy/manual runs) go;
+   * - rows whose message no longer exists go (the deletion cascade normally
+   *   removes those a microtask after the message delete; this is the
+   *   safety net for any writer that bypassed it);
+   * - within one `message_id`, only the newest snapshot survives: a swipe's
+   *   current tracker, not its regeneration history.
    *
-   * `keepLast` ≤ 0 is treated as 1: at least the newest tracked position's
-   * trackers survive. Unlike the old count-based retention, this is defined
-   * per position, so it can drop the chat's globally newest snapshot when
-   * that belongs to an inactive swipe at a non-retained position.
+   * Retention is deliberately NOT position-bounded. Undo (`delete-from`) can
+   * reach back arbitrarily far, and the panel/prompt recover by falling back
+   * to the newest surviving snapshot; a position window would have pruned
+   * exactly the snapshot a deep undo needs, leaving the empty state. One JSON
+   * row per swipe is cheap next to losing state on undo.
    *
    * @returns the number of snapshots deleted.
    */
-  pruneTo(chatId: string, keepLast: number): number {
-    const keep = Math.max(1, keepLast);
+  prune(chatId: string): number {
     return stmt(
       this.db,
       `DELETE FROM tracker_snapshots
        WHERE chat_id = ?
          AND (
            message_id IS NULL
-           OR message_id NOT IN (
-             SELECT m.id FROM messages m
-             WHERE m.chat_id = ?
-               AND m.seq IN (
-                 SELECT tm.seq FROM tracker_snapshots ts
-                 JOIN messages tm ON tm.id = ts.message_id AND tm.chat_id = ts.chat_id
-                 WHERE ts.chat_id = ?
-                 GROUP BY tm.seq ORDER BY tm.seq DESC LIMIT ?
-               )
-           )
+           OR message_id NOT IN (SELECT id FROM messages WHERE chat_id = ?)
            OR id NOT IN (
              SELECT t2.id FROM tracker_snapshots t2
              WHERE t2.chat_id = ?
@@ -226,6 +213,6 @@ export class TrackerRepository {
                )
            )
          )`,
-    ).run(chatId, chatId, chatId, keep, chatId).changes;
+    ).run(chatId, chatId, chatId).changes;
   }
 }

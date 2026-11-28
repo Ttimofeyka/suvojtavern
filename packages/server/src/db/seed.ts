@@ -230,7 +230,7 @@ export function seedBuiltInPreset(
  * preset version gate does not touch it. This forces the shipped surface onto
  * an existing install — the system prompt, the injection role, and the
  * `default` schema preset — while leaving every user choice (enabled, mode,
- * profile, retention, message window, injection format/header) and every
+ * profile, message window, injection format/header) and every
  * user-created schema key alone. `"seeded"` means no config was stored and
  * the (updated) constants already resolve; `"updated"` means a stored config
  * was rewritten; `"kept"` means this revision already ran.

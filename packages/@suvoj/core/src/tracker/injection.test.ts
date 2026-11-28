@@ -39,7 +39,6 @@ describe("getTrackerConfig", () => {
       system_prompt: DEFAULT_TRACKER_SYSTEM_PROMPT,
       include_last_messages: 6,
       include_last_trackers: 2,
-      keep_last: 2,
       max_response_tokens: 8192,
       invisible: false,
       injection: { include_last: 1, role: "system", format: "plain", header: "Tracker:" },
@@ -59,7 +58,6 @@ describe("getTrackerConfig", () => {
     expect(config.enabled).toBe(false);
     expect(config.mechanism).toBe("custom");
     expect(config.auto_mode).toBe("after_reply");
-    expect(config.keep_last).toBe(2);
     expect(config.injection).toEqual({
       include_last: 1,
       role: "system",
@@ -76,9 +74,8 @@ describe("getTrackerConfig", () => {
   });
 
   it("falls back per-field on invalid values, and wholesale on non-objects", () => {
-    repos.settings.set(TRACKER_CONFIG_KEY, { keep_last: -3, mechanism: 7, enabled: "yes" });
+    repos.settings.set(TRACKER_CONFIG_KEY, { mechanism: 7, enabled: "yes" });
     let config = getTrackerConfig(repos);
-    expect(config.keep_last).toBe(2);
     expect(config.mechanism).toBe("suvoj-tracker");
     expect(config.enabled).toBe(false);
 

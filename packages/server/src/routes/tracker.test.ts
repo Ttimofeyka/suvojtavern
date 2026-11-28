@@ -223,11 +223,11 @@ describe("GET /api/chats/:id/tracker", () => {
 });
 
 describe("POST /api/chats/:id/tracker/generate", () => {
-  it("generates, persists, and prunes to keep_last on the happy path", async () => {
-    const { app, repos, bodies, chatId } = await setup({ trackerConfig: { keep_last: 2 } });
+  it("generates and persists one snapshot per tracked position", async () => {
+    const { app, repos, bodies, chatId } = await setup();
     for (let i = 0; i < 3; i++) {
       // Each run attaches to the current tail, so advance the chat between
-      // runs: three runs span three POSITIONS and keep_last=2 keeps two.
+      // runs: three runs span three POSITIONS.
       if (i > 0) {
         const added = await app.request(
           `/api/chats/${chatId}/messages`,
@@ -247,9 +247,9 @@ describe("POST /api/chats/:id/tracker/generate", () => {
       expect(body.snapshot?.data).toEqual(TRACKER_JSON);
       expect(body.render.html).toBe(tracker.DEFAULT_TRACKER_HTML);
     }
-    // Retention: the newest snapshot per swipe across the newest two
-    // positions — one exists per generated position, so two survive.
-    expect(repos.trackers.listByChat(chatId)).toHaveLength(2);
+    // Retention keeps the newest snapshot per swipe row for the whole chat,
+    // so every tracked position survives (no position window).
+    expect(repos.trackers.listByChat(chatId)).toHaveLength(3);
 
     // The upstream call: the tracker system prompt + the windowed chat
     // history (all of it by default), on the tracker profile with the 0.3
@@ -495,7 +495,7 @@ describe("DELETE /api/messages/:id/tracker", () => {
   it("deletes only that message's tracker (204), leaving other swipes intact", async () => {
     const { app, repos, chatId } = await setup();
     // Track the tail, advance the chat, track again: two positions carry a
-    // snapshot (keep_last defaults to 2, so both survive).
+    // snapshot (retention keeps one per tracked position, so both survive).
     const early = repos.messages.listActive(chatId).at(-1);
     expect(
       (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
@@ -645,7 +645,7 @@ describe("message-deletion → tracker cascade through createApp", () => {
   it("delete-from drops the removed position's snapshot and keeps the survivor", async () => {
     const { app, repos, chatId } = await setup();
     // Track the tail, advance the chat, track again: two positions carry a
-    // snapshot (keep_last defaults to 2, so both survive generation).
+    // snapshot (retention keeps one per tracked position, so both survive).
     const first = repos.messages.listActive(chatId).at(-1);
     if (!first) {
       throw new Error("expected a tail message");
@@ -721,9 +721,8 @@ describe("tracker panel fallback", () => {
     ).toBe(200);
     expect(repos.trackers.getForMessage(a2?.id ?? "")?.message_id).toBe(a2?.id);
 
-    // Default keep_last = 2, and retention counts POSITIONS THAT CARRY a
-    // snapshot, so BOTH A1's and A2's trackers survive — the end-to-end proof
-    // of the retention fix (not just the newest one).
+    // Retention keeps the newest snapshot per tracked position, so BOTH A1's
+    // and A2's trackers survive.
     expect(repos.trackers.listByChat(chatId)).toHaveLength(2);
 
     // Delete the trailing reply: its snapshot goes with it a microtask later.
@@ -783,6 +782,46 @@ describe("tracker panel fallback", () => {
       snapshot: { message_id: string | null } | null;
     };
     expect(body.snapshot?.message_id).toBe(a1?.id);
+  });
+
+  it("keeps trackers from every depth after a bulk delete", async () => {
+    // Retention is not position-bounded: deleting many tracked turns must
+    // still leave the panel (and prompt) the newest surviving snapshot,
+    // however far back it sits. With the old two-position window both kept
+    // snapshots were inside the deleted range, so the card went empty.
+    const { app, repos, chatId } = await setup({ userMessages: 0 });
+    const post = (role: "user" | "assistant", content: string) =>
+      app.request(`/api/chats/${chatId}/messages`, jsonInit("POST", { role, content }));
+
+    for (let turn = 1; turn <= 5; turn++) {
+      expect((await post("user", `U${turn}`)).status).toBe(201);
+      expect((await post("assistant", `A${turn}`)).status).toBe(201);
+      expect(
+        (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
+      ).toBe(200);
+    }
+    expect(repos.trackers.listByChat(chatId)).toHaveLength(5);
+
+    const a2 = repos.messages.listActive(chatId).find((message) => message.content === "A2");
+    const u3 = repos.messages.listActive(chatId).find((message) => message.content === "U3");
+    if (!a2 || !u3) {
+      throw new Error("expected A2 and U3");
+    }
+
+    // Undo from U3: remove U3..A5 (six messages). A1 and A2 survive, and A2's
+    // tracker is the newest one below the deleted range.
+    const del = await app.request(
+      `/api/chats/${chatId}/messages/delete-from`,
+      jsonInit("POST", { from_seq: u3.seq }),
+    );
+    expect(del.status).toBe(200);
+    await flushCascade();
+
+    expect(repos.trackers.listByChat(chatId)).toHaveLength(2);
+    const body = (await (await app.request(`/api/chats/${chatId}/tracker`)).json()) as {
+      snapshot: { message_id: string | null } | null;
+    };
+    expect(body.snapshot?.message_id).toBe(a2.id);
   });
 
   it("shows the newest tracker when the tail is a user message", async () => {

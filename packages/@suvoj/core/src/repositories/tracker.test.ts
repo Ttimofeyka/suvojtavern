@@ -194,54 +194,41 @@ describe("TrackerRepository swipe-aware reads", () => {
   });
 });
 
-describe("TrackerRepository.pruneTo (swipe-aware retention)", () => {
-  it("keeps the newest snapshot per swipe for the newest positions", () => {
-    const m1 = addMessage(chatId, "m1");
-    const m2 = addMessage(chatId, "m2");
-    const m3 = addMessage(chatId, "m3");
+describe("TrackerRepository.prune (swipe-aware retention)", () => {
+  it("keeps the newest snapshot per swipe across the whole history", () => {
+    const m1 = addMessage(chatId);
+    const m2 = addMessage(chatId);
+    const m3 = addMessage(chatId);
     attach(m1, "m1-old");
-    attach(m1, "m1-new");
+    const m1New = attach(m1, "m1-new");
     attach(m2, "m2");
     attach(m3, "m3");
     attach(null, "orphan");
     attach(null, "other-orphan", otherChatId);
 
-    // Positions 2 and 3 survive: the seq-1 pair and the unattached row go.
-    expect(trackers.pruneTo(chatId, 2)).toBe(3);
-    expect(markers(trackers.listByChat(chatId))).toEqual(["m2", "m3"]);
+    // Every position keeps its newest snapshot (retention is NOT position-
+    // bounded, so a deep undo still has a snapshot to fall back to). Only the
+    // stale m1 duplicate and this chat's unattached row go.
+    expect(trackers.prune(chatId)).toBe(2);
+    expect(markers(trackers.listByChat(chatId))).toEqual(["m1-new", "m2", "m3"]);
+    expect(trackers.getForMessage(m1)?.id).toBe(m1New.id);
     // The other chat is untouched by this chat's prune.
     expect(markers(trackers.listByChat(otherChatId))).toEqual(["other-orphan"]);
 
-    // A stale duplicate at a retained position is dropped; the newest
-    // snapshot of that swipe survives.
-    const m2Newest = attach(m2, "m2-new");
-    expect(trackers.pruneTo(chatId, 2)).toBe(1);
-    expect(markers(trackers.listByChat(chatId))).toEqual(["m3", "m2-new"]);
-    expect(trackers.getForMessage(m2)?.id).toBe(m2Newest.id);
-
-    // keepLast ≤ 0 is treated as 1: only the newest position survives.
-    expect(trackers.pruneTo(chatId, 0)).toBe(1);
-    expect(markers(trackers.listByChat(chatId))).toEqual(["m3"]);
-
-    // Keeping more positions than exist deletes nothing.
-    expect(trackers.pruneTo(chatId, 10)).toBe(0);
+    // Idempotent: nothing left to prune.
+    expect(trackers.prune(chatId)).toBe(0);
   });
 
-  it("keeps a tracked position across untracked newer positions", () => {
-    const m1 = addMessage(chatId, "m1");
-    addMessage(chatId, "m2");
-    const m3 = addMessage(chatId, "m3");
-    addMessage(chatId, "m4");
+  it("reclaims snapshots whose message row is gone", () => {
+    const m1 = addMessage(chatId);
+    const m2 = addMessage(chatId);
     attach(m1, "m1");
-    attach(m3, "m3");
+    attach(m2, "m2");
 
-    // The two newest TRACKED positions are 3 and 1, so both survive even
-    // though the raw window (4, 3) would have dropped m1's snapshot.
-    expect(trackers.pruneTo(chatId, 2)).toBe(0);
-    expect(markers(trackers.listByChat(chatId))).toEqual(["m1", "m3"]);
-
-    // With only the newest tracked position retained, the older one goes.
-    expect(trackers.pruneTo(chatId, 1)).toBe(1);
-    expect(markers(trackers.listByChat(chatId))).toEqual(["m3"]);
+    // Delete the message row without the cascade (this bare repository set
+    // has no hook-bus listener): prune is the safety net for the orphan.
+    stmt(db, "DELETE FROM messages WHERE id = ?").run(m2);
+    expect(trackers.prune(chatId)).toBe(1);
+    expect(markers(trackers.listByChat(chatId))).toEqual(["m1"]);
   });
 });

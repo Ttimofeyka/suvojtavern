@@ -800,7 +800,7 @@ parseResponses(raws, input) {
 | `persona` | The user's active persona, or `null`. |
 | `messages` | Windowed active history — per the user's message-window setting (`0` = all). |
 | `previousTrackers` | The selected-swipe snapshots of positions before the target's, **oldest → newest** (the target's own position is excluded, so a regenerated swipe starts from zero). |
-| `config` | The full tracker configuration (windows, retention, system prompt, …). |
+| `config` | The full tracker configuration (windows, system prompt, …). |
 | `schema` | The **active schema preset object** — when your mechanism is schema-driven like the built-in. |
 | `parts` | The **resolved generation plan** — one entry per request (`index`, `fields`, `schema`); always at least one. Single-request mechanisms can ignore it. |
 

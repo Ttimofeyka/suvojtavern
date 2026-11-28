@@ -31,10 +31,9 @@ How a snapshot happens:
 A generation never sees the tracker of the swipe it replaces: previous
 trackers are read by **position**, and the target's own position — every
 swipe sharing it — is skipped. A regenerated or newly added swipe therefore
-starts "from zero" and builds forward from earlier positions only. Older
-snapshots are pruned to the retention setting, but the newest selected-swipe
-trackers survive long enough to feed the next generation as "previous
-trackers" — so scene state evolves instead of resetting.
+starts "from zero" and builds forward from earlier positions only. Every
+tracked position keeps its newest snapshot, so the next generation still
+finds "previous trackers" and scene state evolves instead of resetting.
 
 Unlike a trail of annotations attached to the transcript:
 
@@ -43,8 +42,9 @@ Unlike a trail of annotations attached to the transcript:
   annotations;
 - **hidden injection** — snapshots ride along in the prompt as invisible
   context; they never appear as chat messages;
-- **built-in retention** — old snapshots are pruned automatically, keeping
-  the newest tracker per swipe row; no unbounded state pile-up.
+- **built-in retention** — each swipe row keeps only its newest snapshot, so
+  regenerations don't pile up; the chat's tracker chain is never pruned by
+  position, so undo can always fall back to a surviving snapshot;
 
 ---
 
@@ -168,7 +168,6 @@ apply to every chat:
 | Connection profile | Default | profile used for tracker calls ([above](#connection-profile)) |
 | Message window | 0 (all) | how many recent messages are sent to the tracker |
 | Previous trackers | 2 | how many earlier positions contribute selected-swipe snapshots to a generation |
-| Retention | 2 | newest positions that carry a snapshot keep their selected-swipe trackers; older ones are pruned |
 | Max response tokens | 8192 | response cap for the tracker call |
 | System prompt | built-in | the tracker model's instructions |
 | Invisible mode | off | hide the tracker UI while it keeps working |
@@ -182,15 +181,12 @@ Notes on the fiddly ones:
   many positions contribute (oldest → newest) so the scene evolves smoothly
   instead of resetting. The target's own position is never included, not
   even a sibling swipe's tracker.
-- **Retention** — when a new snapshot is saved, the **newest tracker of each
-  swipe row** is kept across this many newest chat positions **that carry a
-  snapshot**; snapshots on older tracked positions are pruned, and unattached
-  legacy rows (`message_id` empty) are removed. Only positions that actually
-  have a snapshot count toward the window, so in the default `after_reply`
-  mode `keep_last = 2` keeps the two most recent *tracked* positions — the
-  previous turn's tracker survives instead of only the newest assistant
-  reply's. A snapshot attached to a since-deleted message is invisible (its
-  row is gone) and removed by the next prune — there is no FK cascade.
+- **Retention** — each swipe row keeps only its **newest** snapshot (a
+  regeneration replaces the previous one instead of piling up), and
+  unattached legacy rows (`message_id` empty) or rows whose message was
+  deleted are removed. Snapshots are **not** pruned by position: a chat keeps
+  its whole tracker chain, so undoing many messages can still fall back to
+  the newest surviving swipe's tracker.
 - **Max response tokens** — bounds the tracker reply; complex schemas or
   verbose models may need more, bigger caps cost more.
 - **System prompt** — the built-in is scene-tracking instructions (copy
@@ -437,8 +433,8 @@ own tracker.
 
 The viewer reads the row directly (`GET /api/messages/:id/tracker`), so it
 still works when the tracker's master switch is off, when the injection count
-is `0`, or when the snapshot is older than the panel's two-position fallback
-window — a persisted snapshot stays viewable. It is read-only: nothing in it
+is `0`, or when a newer snapshot has already been generated — a persisted
+snapshot stays viewable. It is read-only: nothing in it
 changes generation, injection, or retention.
 
 ### Deleting trackers

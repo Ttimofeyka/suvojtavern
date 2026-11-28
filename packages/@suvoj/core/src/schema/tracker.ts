@@ -152,12 +152,6 @@ export const trackerConfigSchema = z.object({
    * recover a detail the off-stage cap dropped.
    */
   include_last_trackers: z.number().int().min(0).catch(2),
-  /**
-   * Retention: the newest tracker per swipe row is kept across this many
-   * newest message positions that carry a snapshot; everything older is
-   * pruned on create.
-   */
-  keep_last: z.number().int().min(1).catch(2),
   /** Tracker generation max_tokens override. */
   max_response_tokens: z.number().int().min(1).catch(8192),
   /** When true, tracker UI is hidden (snapshots still inject into prompts). */

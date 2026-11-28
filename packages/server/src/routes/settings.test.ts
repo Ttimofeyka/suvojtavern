@@ -77,7 +77,6 @@ describe("GET /api/settings", () => {
         system_prompt: tracker.DEFAULT_TRACKER_SYSTEM_PROMPT,
         include_last_messages: 6,
         include_last_trackers: 2,
-        keep_last: 2,
         max_response_tokens: 8192,
         invisible: false,
         injection: { include_last: 1, role: "system", format: "plain", header: "Tracker:" },
@@ -212,14 +211,11 @@ describe("PUT /api/settings", () => {
 describe("PUT /api/settings (tracker_config)", () => {
   it("round-trips a valid config, storing it defaults-filled", async () => {
     const { app, repos } = makeApp();
-    const res = await put(
-      app,
-      JSON.stringify({ tracker_config: { enabled: false, keep_last: 2 } }),
-    );
+    const res = await put(app, JSON.stringify({ tracker_config: { enabled: false } }));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { tracker_config: Record<string, unknown> };
     // Partial input → complete stored config (core's schema fills defaults):
-    expect(body.tracker_config).toMatchObject({ enabled: false, keep_last: 2 });
+    expect(body.tracker_config).toMatchObject({ enabled: false });
     expect(body.tracker_config.auto_mode).toBe("after_reply");
     expect(body.tracker_config.injection).toEqual({
       include_last: 1,

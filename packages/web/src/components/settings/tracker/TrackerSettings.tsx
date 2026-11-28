@@ -147,7 +147,7 @@ export default function TrackerSettings() {
   };
 
   const editStepper = (
-    key: "include_last_messages" | "include_last_trackers" | "keep_last" | "max_response_tokens",
+    key: "include_last_messages" | "include_last_trackers" | "max_response_tokens",
     value: number,
   ): void => {
     edit({ [key]: value });
@@ -378,13 +378,6 @@ export default function TrackerSettings() {
                   value={config.include_last_trackers}
                   min={0}
                   onChange={(value) => editStepper("include_last_trackers", value)}
-                />
-                <StepperRow
-                  label="Keep last"
-                  hint="Newest tracker per swipe kept across this many tracked positions"
-                  value={config.keep_last}
-                  min={1}
-                  onChange={(value) => editStepper("keep_last", value)}
                 />
                 <StepperRow
                   label="Max response tokens"

@@ -20,7 +20,7 @@ import type { Repos, RouteDeps } from "../routes-deps";
  * tracker config, builds the mechanism's prompt over the chat's
  * active-variant history, runs it through the gateway on the tracker's
  * own connection profile, parses the response, and persists the snapshot
- * (pruned to `keep_last`).
+ * (with stale duplicates pruned).
  *
  * Failure classes: {@link TrackerRequestError} covers request-shaped
  * failures the routes answer with 400 (tracker disabled, nothing to
@@ -123,8 +123,8 @@ export interface TrackerGenerateResult {
  * profile (the profile's samplers with the 0.3 temperature guard and no
  * stream, `max_tokens` overridden by the config's `max_response_tokens`),
  * sharing the same sampling and options. The replies are parsed (merging
- * the parts on the multi path) and the created snapshot is pruned to
- * `keep_last` (pruning never deletes the newest).
+ * the parts on the multi path) and the created snapshot is persisted after
+ * pruning stale per-swipe duplicates.
  *
  * Failure is atomic: a gateway error or an unparseable part throws and
  * nothing is persisted, so a half-generated split can never become a
@@ -280,7 +280,7 @@ export async function generateTrackerSnapshot(
     data,
     schema_key: config.active_schema_key,
   });
-  deps.repos.trackers.pruneTo(chatId, config.keep_last);
+  deps.repos.trackers.prune(chatId);
   return { snapshot, render: renderFor(config) };
 }
 

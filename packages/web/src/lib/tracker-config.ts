@@ -70,9 +70,6 @@ export interface TrackerConfig {
   /** Selected-swipe snapshots from earlier positions sent to the tracker
    *  generator; 0 = none. */
   include_last_trackers: number;
-  /** Retention: newest snapshot per swipe row kept across this many newest
-   *  positions (older pruned on create). */
-  keep_last: number;
   /** Tracker generation max_tokens override. */
   max_response_tokens: number;
   /** When true, tracker UI is hidden (snapshots still inject into prompts). */
@@ -704,7 +701,6 @@ export function normalizeTrackerConfig(raw: unknown): TrackerConfig {
     system_prompt: readString(record, "system_prompt", DEFAULT_TRACKER_SYSTEM_PROMPT),
     include_last_messages: readInt(record, "include_last_messages", 6, 0),
     include_last_trackers: readInt(record, "include_last_trackers", 2, 0),
-    keep_last: readInt(record, "keep_last", 2, 1),
     max_response_tokens: readInt(record, "max_response_tokens", 8192, 1),
     invisible: readBoolean(record, "invisible", false),
     injection: {
