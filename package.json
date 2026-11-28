@@ -37,9 +37,9 @@
     "db:seed": "bun run --cwd packages/server src/db/seed.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.12",
+    "@biomejs/biome": "^2.6.9",
     "@suvoj/plugin-sdk": "workspace:*",
-    "bun-types": "^1.4.0",
+    "bun-types": "^1.4.5",
     "typescript": "^7.0.2"
   }
 }
