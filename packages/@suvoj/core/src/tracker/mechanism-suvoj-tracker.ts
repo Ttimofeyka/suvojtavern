@@ -182,12 +182,58 @@ function resolveParts(input: TrackerGenerationInput): TrackerSchemaPart[] {
   return input.parts.length > 0 ? input.parts : [{ index: 1, fields: [], schema: input.schema }];
 }
 
+function capCharacterKnowledge(data: TrackerData, schema: Record<string, unknown>): TrackerData {
+  const properties = schema.properties as
+    | {
+        characters?: {
+          items?: { properties?: { knows?: { type?: unknown; maxLength?: unknown } } };
+        };
+      }
+    | undefined;
+  const field = properties?.characters?.items?.properties?.knows;
+  const limit = field?.maxLength;
+  if (
+    field?.type !== "string" ||
+    typeof limit !== "number" ||
+    !Number.isSafeInteger(limit) ||
+    limit < 0 ||
+    !Array.isArray(data.characters)
+  ) {
+    return data;
+  }
+
+  for (const character of data.characters) {
+    if (!character || typeof character !== "object" || typeof character.knows !== "string") {
+      continue;
+    }
+    if (character.knows.length <= limit) {
+      continue;
+    }
+    const symbols = Array.from(character.knows);
+    if (symbols.length <= limit) {
+      continue;
+    }
+    const prefix = symbols.slice(0, limit).join("");
+    const separator = symbols[limit] === ";" ? prefix.length : prefix.lastIndexOf(";");
+    const completeFacts = separator > 0 ? prefix.slice(0, separator).trimEnd() : "";
+    character.knows =
+      completeFacts ||
+      (limit > 0
+        ? `${symbols
+            .slice(0, limit - 1)
+            .join("")
+            .trimEnd()}…`
+        : "");
+  }
+  return data;
+}
+
 export const suvojTrackerMechanism: TrackerMechanism = {
   id: "suvoj-tracker",
   name: "Suvoj Tracker",
   description: "Scene tracker with JSON-schema-driven generation and repair parsing",
   buildGenerationMessages,
-  parseResponse: (raw: string): TrackerData => parseTrackerResponse(raw),
+  parseResponse: (raw, input) => capCharacterKnowledge(parseTrackerResponse(raw), input.schema),
   buildGenerationRequests: (input) => {
     const parts = resolveParts(input);
     if (parts.length <= 1) {
@@ -209,7 +255,7 @@ export const suvojTrackerMechanism: TrackerMechanism = {
   parseResponses: (raws, input) => {
     const parts = resolveParts(input);
     if (parts.length <= 1) {
-      return parseTrackerResponse(raws[0] ?? "");
+      return capCharacterKnowledge(parseTrackerResponse(raws[0] ?? ""), input.schema);
     }
     // Atomic: an unparseable part throws and the whole generation fails, so a
     // partial merge can never be persisted as a complete tracker.
@@ -224,6 +270,6 @@ export const suvojTrackerMechanism: TrackerMechanism = {
         }
       }
     }
-    return merged;
+    return capCharacterKnowledge(merged, input.schema);
   },
 };

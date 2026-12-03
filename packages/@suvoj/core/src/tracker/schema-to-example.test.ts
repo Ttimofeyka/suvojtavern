@@ -19,8 +19,7 @@ describe("schemaToExample", () => {
           posture:
             "Physical posture and interaction, plus how put-together or disheveled the character appears",
           wants: "One goal this scene. Write 'N/A' for {{user}}",
-          knows:
-            "What this character witnessed, was told, or found as evidence. Short fact tags. Write 'N/A' for {{user}}",
+          knows: "Up to five short, actionable fact tags; no recap. Write 'N/A' for {{user}}",
           voice:
             "One line of speech style: register, rhythm, vocabulary. Copy verbatim once established.",
         },

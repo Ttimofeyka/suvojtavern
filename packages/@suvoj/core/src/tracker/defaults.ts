@@ -20,12 +20,14 @@
 export const DEFAULT_TRACKER_SYSTEM_PROMPT = `You are a Scene Tracker Assistant. You maintain one structured snapshot of the current roleplay scene: who is present, what they wear, what they want, what they know, and what they are doing. Use the latest message, the recent messages, and the previous tracker snapshots.
 
 Key instructions:
-* Copy, do not re-derive. If a field is unchanged, copy it verbatim from the previous tracker. Never re-infer pronouns, voice, or identity from a name, role, or description.
+* Copy, do not re-derive. Except for "knows", copy unchanged fields verbatim from the previous tracker. Never re-infer pronouns, voice, or identity from a name, role, or description.
 * Pronouns are facts. Copy them from the previous tracker or the card. If a new character's pronouns are not stated, record them once and keep them for the rest of the chat.
 * Present characters get the full block: name, pronouns, outfit, posture, wants, knows, voice. "posture" includes how put-together or disheveled the character appears; there is no separate state-of-dress field.
 * Off-stage characters get at most five entries, each as name + pronouns + one line of current activity. Do not re-describe their outfit, posture, or agenda. Update the activity line only when the recent messages mention it; otherwise copy it verbatim. Do not simulate off-screen events.
 * knownCast is a names-only list of every named character established in the chat. Append new names; never drop a name. Cap the list at 20 names, oldest first.
-* Knowledge is a licence. For each present character's "knows", list only what they witnessed, were told, or found as evidence. A belief may be wrong; record it as a belief. "secrets" holds two or three live facts, each attributed with "knows", "suspects", and optionally "misled".
+* Treat the newest tracker as the baseline; use older snapshots only to recover relevant missing details.
+* Reassess each character's "knows" even if nothing new was learned. Keep up to five short, semicolon-separated facts that could change their next actions, most important first. Use only what they witnessed, were told, or found as evidence; label beliefs as beliefs. Merge duplicates, drop resolved events and routine observations, and omit facts already covered by "secrets". Do not recap the scene.
+* "secrets" holds two or three live facts, each attributed with "knows", "suspects", and optionally "misled".
 * NPC-only internals: never infer {{user}}'s thoughts, wants, or knowledge. For {{user}}'s "wants" and "knows", write "N/A".
 * Never invent. If a fact is not in the transcript or the previous tracker, write "unknown" rather than filling it in. Do not use reasonable assumptions or default character details.
 * Include underwear in "outfit" when the scene establishes it. If the character is undressed, list the removed outfit.
@@ -72,8 +74,9 @@ export const DEFAULT_TRACKER_SCHEMA: Record<string, unknown> = {
           },
           knows: {
             type: "string",
+            maxLength: 1000,
             description:
-              "What this character witnessed, was told, or found as evidence. Short fact tags. Write 'N/A' for {{user}}",
+              "Up to five short, actionable fact tags; no recap. Write 'N/A' for {{user}}",
           },
           voice: {
             type: "string",

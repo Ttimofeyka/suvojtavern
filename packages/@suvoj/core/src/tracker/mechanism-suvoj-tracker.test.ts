@@ -235,6 +235,50 @@ describe("suvojTrackerMechanism", () => {
     expect(suvojTrackerMechanism.parseResponse(raw, input)).toEqual({ time: "11:00:00" });
   });
 
+  it("caps character knowledge without losing complete leading facts or changing other fields", () => {
+    const input = makeInput();
+    const important = "The North Gate is locked; Mira has the spare key";
+    const atLimit = "🌙".repeat(1000);
+    const data = {
+      characters: [
+        { name: "Kael", knows: `${important}; ${"Old events ".repeat(180)}` },
+        { name: "Mira", knows: atLimit },
+        { name: "Alex", knows: "N/A" },
+        { name: "Iris", knows: `${atLimit}🗝️` },
+      ],
+      secrets: [{ fact: "Mira hid the key", knows: ["Mira"] }],
+    };
+    const expected = {
+      ...data,
+      characters: [
+        { name: "Kael", knows: important },
+        data.characters[1],
+        data.characters[2],
+        { name: "Iris", knows: `${"🌙".repeat(999)}…` },
+      ],
+    };
+    const raw = JSON.stringify(data);
+    expect(suvojTrackerMechanism.parseResponse(raw, input)).toEqual(expected);
+    expect(suvojTrackerMechanism.parseResponses?.([raw], input)).toEqual(expected);
+
+    input.parts = buildTrackerParts(input.schema, { count: 2, fields: { secrets: 2 } });
+    expect(
+      suvojTrackerMechanism.parseResponses?.(
+        [
+          JSON.stringify({ characters: data.characters }),
+          JSON.stringify({ secrets: data.secrets }),
+        ],
+        input,
+      ),
+    ).toEqual(expected);
+  });
+
+  it("leaves character knowledge alone when the active schema does not declare a limit", () => {
+    const input = makeInput({ schema: { type: "object" } });
+    const data = { characters: [{ knows: "a".repeat(2000) }] };
+    expect(suvojTrackerMechanism.parseResponse(JSON.stringify(data), input)).toEqual(data);
+  });
+
   it("parseResponse throws on garbage", () => {
     const input = makeInput();
     expect(() => suvojTrackerMechanism.parseResponse("total nonsense", input)).toThrow(
