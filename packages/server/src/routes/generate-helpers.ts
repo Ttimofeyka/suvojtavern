@@ -101,19 +101,38 @@ export function makeSummarizeFn(
     /** Upstream for this profile; absent means no profile (the call fails
      *  cleanly). A function is resolved on each call (the caller may memoize). */
     endpoint?: Endpoint | (() => Promise<Endpoint | undefined>);
+    /**
+     * The summaries strategy's prompt templates. When present, roll-up range
+     * text goes through the same system/user prompt pair as the server's
+     * templated summarizer instead of a bare user message.
+     */
+    config?: { system_prompt: string; user_prompt: string };
+    /** Persona name substituted for `{{player_name}}` in the user template. */
+    playerName?: string;
   },
 ): (rangeText: string) => Promise<string> {
   return async (rangeText) => {
     const endpoint = typeof opts?.endpoint === "function" ? await opts.endpoint() : opts?.endpoint;
-    const result = await gateway.chatCompletion(
-      [{ role: "user", content: rangeText }],
-      summarizerSampling(opts?.profile),
-      {
-        signal: opts?.signal,
-        model: opts?.profile?.model || undefined,
-        endpoint,
-      },
-    );
+    const messages = opts?.config
+      ? [
+          { role: "system", content: opts.config.system_prompt },
+          {
+            role: "user",
+            content: opts.config.user_prompt
+              .split("{{player_name}}")
+              .join(opts.playerName ?? "User")
+              .split("{{context_str}}")
+              .join("")
+              .split("{{story_txt}}")
+              .join(rangeText),
+          },
+        ]
+      : [{ role: "user", content: rangeText }];
+    const result = await gateway.chatCompletion(messages, summarizerSampling(opts?.profile), {
+      signal: opts?.signal,
+      model: opts?.profile?.model || undefined,
+      endpoint,
+    });
     return result.content.trim();
   };
 }

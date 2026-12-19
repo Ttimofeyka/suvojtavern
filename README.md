@@ -62,12 +62,12 @@ connection profile.
 
 Then open **Settings → Connections** and fill in your endpoint:
 
-| Field       | Example                          | Notes                                        |
-| ----------- | -------------------------------- | -------------------------------------------- |
-| Base URL    | `https://api.openai.com/v1`      | Any OpenAI-compatible endpoint               |
-| API key     | `sk-…`                           | Leave empty for Ollama / LM Studio           |
-| Model       | `gpt-4.1`                        | Fetched from `GET /models` when available    |
-| Reasoning   | `low` / `medium` / `high` / off  | Maps to `reasoning_effort`; off for models that reject it |
+| Field     | Example                         | Notes                                                     |
+| --------- | ------------------------------- | --------------------------------------------------------- |
+| Base URL  | `https://api.openai.com/v1`     | Any OpenAI-compatible endpoint                            |
+| API key   | `sk-…`                          | Leave empty for Ollama / LM Studio                        |
+| Model     | `gpt-4.1`                       | Fetched from `GET /models` when available                 |
+| Reasoning | `low` / `medium` / `high` / off | Maps to `reasoning_effort`; off for models that reject it |
 
 ### Development
 
@@ -89,13 +89,13 @@ bun run --cwd packages/server start           # serves the API and the built UI
 
 The server reads these variables from the environment (Bun also loads a local `.env` file):
 
-| Variable                | Default     | Purpose                                                                 |
-| ----------------------- | ----------- | ----------------------------------------------------------------------- |
-| `HOST`                  | `127.0.0.1` | Bind address. An explicit value always wins over `SUVOJ_LAN`.            |
-| `PORT`                  | `3210`      | HTTP port.                                                              |
-| `SUVOJ_LAN`             | unset       | Bind `0.0.0.0` and print reachable LAN URLs. Requires auth credentials.  |
-| `SUVOJ_AUTH_USERNAME`   | unset       | HTTP Basic username (min 3 chars). Set together with the password.      |
-| `SUVOJ_AUTH_PASSWORD`   | unset       | HTTP Basic password (min 8 chars). Set together with the username.      |
+| Variable              | Default     | Purpose                                                                 |
+| --------------------- | ----------- | ----------------------------------------------------------------------- |
+| `HOST`                | `127.0.0.1` | Bind address. An explicit value always wins over `SUVOJ_LAN`.           |
+| `PORT`                | `3210`      | HTTP port.                                                              |
+| `SUVOJ_LAN`           | unset       | Bind `0.0.0.0` and print reachable LAN URLs. Requires auth credentials. |
+| `SUVOJ_AUTH_USERNAME` | unset       | HTTP Basic username (min 3 chars). Set together with the password.      |
+| `SUVOJ_AUTH_PASSWORD` | unset       | HTTP Basic password (min 8 chars). Set together with the username.      |
 
 ```bash
 # Reachable from your LAN, protected by Basic auth
@@ -109,17 +109,17 @@ SUVOJ_LAN=1 SUVOJ_AUTH_USERNAME=suvoj SUVOJ_AUTH_PASSWORD='change-me-please' bun
 
 ## Scripts
 
-| Command                    | What it does                                                    |
-| -------------------------- | --------------------------------------------------------------- |
-| `bun run dev`              | Start the API with watch mode (port 3210).                      |
-| `bun run dev:web`          | Start the Vite dev server (port 5173).                          |
-| `bun run build`            | Build the web UI into `packages/web/dist`.                      |
-| `bun test`                 | Run the full test suite across every workspace.                 |
-| `bun run lint`             | Check formatting and lint rules with Biome.                     |
-| `bun run format`           | Rewrite files with Biome formatting.                            |
-| `bun run db:init`          | Apply migrations and seed the built-in preset and profile.      |
-| `bun run db:seed`          | `db:init` plus the sample lorebook and default persona.         |
-| `bun run typecheck:plugins`| Type-check the plugin folder.                                   |
+| Command                     | What it does                                               |
+| --------------------------- | ---------------------------------------------------------- |
+| `bun run dev`               | Start the API with watch mode (port 3210).                 |
+| `bun run dev:web`           | Start the Vite dev server (port 5173).                     |
+| `bun run build`             | Build the web UI into `packages/web/dist`.                 |
+| `bun test`                  | Run the full test suite across every workspace.            |
+| `bun run lint`              | Check formatting and lint rules with Biome.                |
+| `bun run format`            | Rewrite files with Biome formatting.                       |
+| `bun run db:init`           | Apply migrations and seed the built-in preset and profile. |
+| `bun run db:seed`           | `db:init` plus the sample lorebook and default persona.    |
+| `bun run typecheck:plugins` | Type-check the plugin folder.                              |
 
 Per-package type checks: `bun run --cwd packages/server typecheck` (same for
 `packages/@suvoj/core`, `packages/@suvoj/plugin-sdk`, and `packages/web`).
@@ -151,13 +151,13 @@ Full reference: [`docs/PLUGINS.md`](docs/PLUGINS.md).
 
 ## Documentation
 
-| Document                                   | Contents                                                   |
-| ------------------------------------------ | ---------------------------------------------------------- |
-| [`docs/PRESETS.md`](docs/PRESETS.md)       | Prompt slots, injection, conditional blocks, and controls  |
-| [`docs/TRACKER.md`](docs/TRACKER.md)       | Scene state, schemas, injection, and drawer tabs           |
-| [`docs/PLUGINS.md`](docs/PLUGINS.md)       | Plugin SDK, hooks, contributions, and the walkthrough       |
-| [`DESIGN.md`](DESIGN.md)                   | Visual language, tokens, layout, and accessibility rules    |
-| [`AGENTS.md`](AGENTS.md)                   | Repository conventions, commands, and architecture notes    |
+| Document                             | Contents                                                  |
+| ------------------------------------ | --------------------------------------------------------- |
+| [`docs/PRESETS.md`](docs/PRESETS.md) | Prompt slots, injection, conditional blocks, and controls |
+| [`docs/TRACKER.md`](docs/TRACKER.md) | Scene state, schemas, injection, and drawer tabs          |
+| [`docs/PLUGINS.md`](docs/PLUGINS.md) | Plugin SDK, hooks, contributions, and the walkthrough     |
+| [`DESIGN.md`](DESIGN.md)             | Visual language, tokens, layout, and accessibility rules  |
+| [`AGENTS.md`](AGENTS.md)             | Repository conventions, commands, and architecture notes  |
 
 ## Contributing
 

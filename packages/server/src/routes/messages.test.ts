@@ -156,6 +156,37 @@ describe("PATCH /api/messages/:id", () => {
     const missing = await app.request("/api/messages/missing", jsonInit("PATCH", { content: "x" }));
     expect(missing.status).toBe(404);
   });
+
+  it("drops the edited row's tracker and summaries covering its position", async () => {
+    const message = await postMessage({ role: "assistant", content: "draft" }); // seq 2
+    repos.trackers.create(chatId, {
+      message_id: message.id,
+      data: { location: "old scene" },
+      schema_key: "default",
+    });
+    repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 2,
+      summary: "old summary",
+      tokens: null,
+    });
+    repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 3,
+      seq_to: 4,
+      summary: "unrelated",
+      tokens: null,
+    });
+
+    const res = await app.request(
+      `/api/messages/${message.id}`,
+      jsonInit("PATCH", { content: "final" }),
+    );
+    expect(res.status).toBe(200);
+    expect(repos.trackers.getForMessage(message.id)).toBeNull();
+    expect(repos.summaries.list(chatId).map((row) => row.summary)).toEqual(["unrelated"]);
+  });
 });
 
 describe("POST /api/messages/:id/activate", () => {

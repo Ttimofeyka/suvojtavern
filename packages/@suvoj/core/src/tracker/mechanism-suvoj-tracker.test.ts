@@ -273,6 +273,28 @@ describe("suvojTrackerMechanism", () => {
     ).toEqual(expected);
   });
 
+  it("caps schema-bounded arrays such as offstage, knownCast, and secrets", () => {
+    const input = makeInput();
+    const raw = JSON.stringify({
+      characters: [],
+      offstage: Array.from({ length: 8 }, (_, i) => ({
+        name: `off${i}`,
+        pronouns: "they/them",
+        doing: "busy",
+      })),
+      knownCast: Array.from({ length: 25 }, (_, i) => `name${i}`),
+      secrets: Array.from({ length: 6 }, (_, i) => ({
+        fact: `secret${i}`,
+        knows: ["Mira"],
+        suspects: [],
+      })),
+    });
+    const parsed = suvojTrackerMechanism.parseResponse(raw, input);
+    expect((parsed.offstage as unknown[]).length).toBe(5);
+    expect(parsed.knownCast).toEqual(Array.from({ length: 20 }, (_, i) => `name${i}`));
+    expect((parsed.secrets as unknown[]).length).toBe(3);
+  });
+
   it("leaves character knowledge alone when the active schema does not declare a limit", () => {
     const input = makeInput({ schema: { type: "object" } });
     const data = { characters: [{ knows: "a".repeat(2000) }] };

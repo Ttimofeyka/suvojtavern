@@ -18,6 +18,7 @@ import {
   setLorebookGlobal,
 } from "../lib/api-lorebooks";
 import { mergeRowsById } from "../lib/row-merge";
+import { notifyError } from "../stores/notifications";
 import { appStore } from "../stores/store";
 
 // Module scope — the router unmounts this view on every navigation, which
@@ -95,7 +96,15 @@ export default function Lorebooks() {
   const fail = useCallback(
     (fallback: string) =>
       (err: unknown): void => {
-        setError(err instanceof Error ? err.message : fallback);
+        const message = err instanceof Error ? err.message : fallback;
+        // Before the first successful load the view needs a persistent error
+        // state to retry from; once the list is live, failures are transient
+        // operation errors and ride the global toaster.
+        if (appStore.get(lorebooksLoadedAtom)) {
+          notifyError(message);
+        } else {
+          setError(message);
+        }
       },
     [],
   );
@@ -141,7 +150,7 @@ export default function Lorebooks() {
   }, [lorebooks, query]);
 
   /** Optimistically flips the book's global (every-chat) flag; reverts with
-   *  the error banner on failure (the pattern the old Settings panel used). */
+   *  a transient error toast on failure. */
   const toggleGlobal = (lorebook: Lorebook, enabled: boolean): void => {
     const flip = (value: boolean): void => {
       appStore.set(lorebooksAtom, (prev) =>
@@ -151,7 +160,7 @@ export default function Lorebooks() {
     flip(enabled);
     setLorebookGlobal(lorebook.id, enabled).catch(() => {
       flip(!enabled);
-      setError(`Failed to ${enabled ? "enable" : "disable"} "${lorebook.name}" globally`);
+      notifyError(`Failed to ${enabled ? "enable" : "disable"} "${lorebook.name}" globally`);
     });
   };
 
@@ -246,14 +255,8 @@ export default function Lorebooks() {
       {/* A failed first load is a first-class failure, not an empty library:
           show the danger-tinted error state with a retry INSTEAD of the list
           (which would otherwise render its "No lorebooks yet" empty state
-          underneath this banner). Once anything has loaded successfully, a
-          later refresh/mutation error rides the banner over the live list. */}
-      {error !== null && lorebooksLoaded && (
-        <p className="error-banner" role="alert">
-          {error}
-        </p>
-      )}
-
+          underneath this banner). Later refresh/mutation errors are transient
+          and ride the global toaster instead. */}
       {error !== null && !lorebooksLoaded ? (
         <div className="error-state" role="alert">
           <span className="empty-state-icon" aria-hidden="true">

@@ -15,12 +15,11 @@ import {
 } from "../../lib/api-lorebooks";
 import type { Persona } from "../../lib/api-personas";
 import { listPersonas } from "../../lib/api-personas";
-import { riseVariants, scaleVariants, useAppMotion } from "../../lib/motion";
+import { scaleVariants, useAppMotion } from "../../lib/motion";
 import { useIsMobile } from "../../lib/use-viewport";
 import {
   budgetAtom,
   chatActions,
-  chatErrorAtom,
   chatIdAtom,
   chatsAtom,
   personaAvatarPathAtom,
@@ -39,7 +38,6 @@ import {
   Layers,
   PanelLeftClose,
   PanelLeftOpen,
-  TriangleAlert,
   User,
 } from "../ui/icons";
 import { Presence } from "../ui/presence";
@@ -61,7 +59,6 @@ export default function ChatHeader() {
   const chatId = useAtomValue(chatIdAtom);
   const chats = useAtomValue(chatsAtom);
   const budget = useAtomValue(budgetAtom);
-  const chatError = useAtomValue(chatErrorAtom);
   const personaName = useAtomValue(personaNameAtom);
   const personaAvatarPath = useAtomValue(personaAvatarPathAtom);
   const app = useAppMotion();
@@ -622,22 +619,6 @@ export default function ChatHeader() {
           <Layers size={15} />
         </motion.button>
       </div>
-      <Presence>
-        {chatError !== null ? (
-          <motion.div
-            key="chat-error"
-            className="chat-error"
-            role="alert"
-            variants={riseVariants(app)}
-            initial="hidden"
-            animate="visible"
-            exit="exit"
-          >
-            <TriangleAlert size={14} />
-            <span>{chatError}</span>
-          </motion.div>
-        ) : null}
-      </Presence>
       {/* The drawer stays mounted through the closing phase — the exit
           animation needs the element in the tree until it finishes. */}
       {drawerOpen || drawerClosing ? (

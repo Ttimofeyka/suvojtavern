@@ -36,6 +36,7 @@ import { rememberPersonaId } from "../lib/persona-preference";
 import { streamGenerate } from "../lib/sse";
 import { clearTrackerPresence, withTrackerPresence } from "../lib/tracker-presence";
 import { chatHistoryAtom } from "./chat-history";
+import { notifyError } from "./notifications";
 import { appStore } from "./store";
 import { pushStreamText, resetStreamText, revealCompletion, setStreamText } from "./stream-reveal";
 
@@ -235,6 +236,14 @@ function messageFrom(err: unknown): string {
   return err instanceof Error && err.message !== "" ? err.message : "Request failed";
 }
 
+/** Records the shared chat failure and floats it as a transient toast above
+ *  the interface. The atom stays the durable signal for callers that gate on
+ *  failure (e.g. Chats deciding whether a refresh actually succeeded). */
+function reportChatError(message: string): void {
+  appStore.set(chatErrorAtom, message);
+  notifyError(message);
+}
+
 /** Runs fn, routing any rejection to the shared error atom. Resolves
  *  with fn's value — undefined on failure, so the few callers that need
  *  to know (the inline editor keeps its draft when a save fails) can
@@ -243,10 +252,10 @@ async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
   try {
     return await fn();
   } catch (err) {
-    // Durable record in the browser console — the banner is dismissible
-    // and otherwise leaves no trace of what went wrong.
+    // Durable record in the browser console — the toast is transient and
+    // otherwise leaves no trace of what went wrong.
     console.error("[chat]", err);
-    appStore.set(chatErrorAtom, messageFrom(err));
+    reportChatError(messageFrom(err));
     return undefined;
   }
 }
@@ -257,10 +266,10 @@ function handleGenerateEvent(ev: GenerateEvent): void {
     // Feed the paced reveal that the live surfaces actually paint.
     pushStreamText(ev.content);
   } else if (ev.type === "error") {
-    // Durable record in the browser console — the banner is dismissible
-    // and otherwise leaves no trace of what went wrong.
+    // Durable record in the browser console — the toast is transient and
+    // otherwise leaves no trace of what went wrong.
     console.error("[generate]", ev.message);
-    appStore.set(chatErrorAtom, ev.message);
+    reportChatError(ev.message);
   } else if (ev.type === "status") {
     appStore.set(statusStageAtom, ev.stage);
     // The dedicated summarizing pill tracks its own stage, and is cleared when
@@ -658,10 +667,10 @@ export const newChat = async (characterId: string, personaId?: string): Promise<
     await openChat(result.chat.id);
     return result.chat.id;
   } catch (err) {
-    // Durable record in the browser console — the banner is dismissible
-    // and otherwise leaves no trace of what went wrong.
+    // Durable record in the browser console — the toast is transient and
+    // otherwise leaves no trace of what went wrong.
     console.error("[chat]", err);
-    appStore.set(chatErrorAtom, messageFrom(err));
+    reportChatError(messageFrom(err));
     return null;
   }
 };
@@ -768,12 +777,12 @@ async function runGenerate(id: string, input: GenerateInput): Promise<void> {
   } catch (err) {
     // stop() aborts the fetch — not an error; the server kept what it kept.
     if (!(err instanceof Error && err.name === "AbortError")) {
-      // Durable record in the browser console — the banner is dismissible
-      // and otherwise leaves no trace of what went wrong.
+      // Durable record in the browser console — the toast is transient and
+      // otherwise leaves no trace of what went wrong.
       console.error("[generate]", err);
       failed = true;
       if (appStore.get(chatIdAtom) === id) {
-        appStore.set(chatErrorAtom, messageFrom(err));
+        reportChatError(messageFrom(err));
       }
     }
   } finally {

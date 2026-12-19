@@ -78,6 +78,48 @@ describe("POST /api/chats/:id/fork", () => {
     expect(repos.messages.listAll(body.id).length).toBe(3); // inactive swipes not copied
   });
 
+  it("copies the newest tracker snapshot attached to copied active messages", async () => {
+    const m2 = repos.messages.insertMessage(chatId, { role: "user", content: "hello" });
+    const m3 = repos.messages.insertMessage(chatId, { role: "assistant", content: "hi" });
+    repos.trackers.create(chatId, {
+      message_id: m3.id,
+      data: { location: "older" },
+      schema_key: "default",
+    });
+    const latest = repos.trackers.create(chatId, {
+      message_id: m3.id,
+      data: { location: "at fork" },
+      schema_key: "default",
+    });
+    const m4 = repos.messages.insertMessage(chatId, { role: "user", content: "after" });
+    repos.trackers.create(chatId, {
+      message_id: m4.id,
+      data: { location: "after fork" },
+      schema_key: "default",
+    });
+
+    const res = await app.request(
+      `/api/chats/${chatId}/fork`,
+      jsonInit("POST", { from_message_id: m3.id }),
+    );
+    expect(res.status).toBe(201);
+    const childId = ((await res.json()) as { id: string }).id;
+
+    const childHistory = repos.messages.listActive(childId);
+    const childM3 = childHistory.find((row) => row.seq === 3);
+    expect(childM3).toBeDefined();
+    expect(childM3?.id).not.toBe(m3.id);
+    const copied = repos.trackers.getForMessage(childM3?.id ?? "");
+    expect(copied).toMatchObject({ chat_id: childId, data: { location: "at fork" } });
+    expect(copied?.id).not.toBe(latest.id);
+    // Only the fork-prefix snapshot was copied; later positions are absent.
+    expect(repos.trackers.listByChat(childId)).toHaveLength(1);
+    expect(repos.trackers.listByChat(childId)[0]?.message_id).toBe(childM3?.id);
+    // The parent's snapshots are untouched.
+    expect(repos.trackers.getForMessage(m3.id)?.data).toEqual({ location: "at fork" });
+    expect(repos.messages.get(m2.id)?.content).toBe("hello");
+  });
+
   it("accepts a custom title and a fork from the first message", async () => {
     const m2 = repos.messages.insertMessage(chatId, { role: "user", content: "hello" });
     const res = await app.request(

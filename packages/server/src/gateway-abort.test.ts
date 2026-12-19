@@ -16,8 +16,10 @@ describe("gateway chatCompletion abort", () => {
     runMigrations(db, migrations);
     const repos = createRepositories(db);
 
+    let calls = 0;
     const fetchImpl = Object.assign(
       async () => {
+        calls++;
         throw new DOMException("Aborted", "AbortError");
       },
       { preconnect: () => {} },
@@ -42,5 +44,7 @@ describe("gateway chatCompletion abort", () => {
       caught = err;
     }
     expect((caught as Error).name).toBe("AbortError");
+    // An aborted fetch is terminal: no retry loop.
+    expect(calls).toBe(1);
   });
 });

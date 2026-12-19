@@ -21,11 +21,21 @@ interface ChatRow {
 
 /** Message columns needed when copying history during a fork. */
 interface MessageCopyRow {
+  id: string;
   seq: number;
   role: string;
   name: string | null;
   content: string;
   metadata: string | null;
+  created_at: string;
+}
+
+/** Tracker columns copied for a forked chat (one newest snapshot per message). */
+interface TrackerCopyRow {
+  message_id: string;
+  seq: number;
+  data: string;
+  schema_key: string;
   created_at: string;
 }
 
@@ -210,6 +220,9 @@ export class ChatsRepository {
    *   and `created_at`. Inactive swipes are not copied; copies always have
    *   `variant_of = null` and `active = 1`, so the forked chat starts with
    *   one clean, active history;
+   * - the newest tracker snapshot attached to each copied active message is
+   *   copied too (fresh snapshot ids, message ids remapped to the copies), so
+   *   the fork inherits the parent's scene state at the fork point;
    * - the parent's layered memories (summaries) are copied too, with fresh
    *   ids, for every summary that *begins* at or before the fork point
    *   (`seq_from <=` the fork point's `seq`); a summary starting after the
@@ -256,7 +269,7 @@ export class ChatsRepository {
       );
       const history = stmt<MessageCopyRow>(
         this.db,
-        `SELECT seq, role, name, content, metadata, created_at FROM messages
+        `SELECT id, seq, role, name, content, metadata, created_at FROM messages
          WHERE chat_id = ? AND active = 1 AND seq <= ?
          ORDER BY seq`,
       ).all(parent.id, source.seq);
@@ -265,9 +278,12 @@ export class ChatsRepository {
         `INSERT INTO messages (id, chat_id, seq, role, name, content, variant_of, active, metadata, created_at)
          VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`,
       );
+      const messageIdMap = new Map<string, string>();
       for (const row of history) {
+        const copyId = newId();
+        messageIdMap.set(row.id, copyId);
         insertCopy.run(
-          newId(),
+          copyId,
           id,
           row.seq,
           row.role,
@@ -277,6 +293,40 @@ export class ChatsRepository {
           row.created_at,
         );
       }
+      // Copy each copied row's newest tracker snapshot. Inactive swipes are
+      // not copied, so only snapshots attached to the active history rows
+      // above participate; message ids are remapped to the fresh copies.
+      const trackers = stmt<TrackerCopyRow>(
+        this.db,
+        `SELECT t.message_id, t.seq, t.data, t.schema_key, t.created_at FROM tracker_snapshots t
+         JOIN messages m ON m.id = t.message_id AND m.chat_id = t.chat_id
+         WHERE t.chat_id = ? AND m.active = 1 AND m.seq <= ?
+           AND t.id = (SELECT t2.id FROM tracker_snapshots t2
+                       WHERE t2.message_id = t.message_id AND t2.chat_id = t.chat_id
+                       ORDER BY t2.seq DESC, t2.rowid DESC LIMIT 1)
+         ORDER BY m.seq, t.seq, t.rowid`,
+      ).all(parent.id, source.seq);
+      const insertTrackerCopy = stmt(
+        this.db,
+        `INSERT INTO tracker_snapshots (id, chat_id, message_id, seq, data, schema_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const row of trackers) {
+        const copyMessageId = messageIdMap.get(row.message_id);
+        if (!copyMessageId) {
+          continue;
+        }
+        insertTrackerCopy.run(
+          newId(),
+          id,
+          copyMessageId,
+          row.seq,
+          row.data,
+          row.schema_key,
+          row.created_at,
+        );
+      }
+
       const memories = stmt<SummaryCopyRow>(
         this.db,
         `SELECT level, seq_from, seq_to, summary, tokens, created_at FROM summaries

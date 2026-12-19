@@ -253,6 +253,30 @@ describe("makeSummarizeFn with a connection profile", () => {
     });
   });
 
+  it("uses the configured summarizer prompt templates for roll-ups", async () => {
+    const db = openDatabase(":memory:");
+    runMigrations(db, migrations);
+    const repos = createRepositories(db);
+
+    const { bodies, fetchImpl } = captureFetch();
+    const gateway = createGateway({ repos, fetchImpl });
+    const summarize = makeSummarizeFn(gateway, {
+      endpoint: { baseUrl: "https://api.example", apiKey: null },
+      profile: { model: "sum-model", sampling: {} },
+      config: {
+        system_prompt: "SYSTEM PROMPT",
+        user_prompt: "<p>{{player_name}}</p><c>{{context_str}}</c><t>{{story_txt}}</t>",
+      },
+      playerName: "Alex",
+    });
+
+    expect(await summarize("merged range")).toBe("Hi");
+    expect(bodies[0]?.messages).toEqual([
+      { role: "system", content: "SYSTEM PROMPT" },
+      { role: "user", content: "<p>Alex</p><c></c><t>merged range</t>" },
+    ]);
+  });
+
   it("fails cleanly when no endpoint (profile) is configured", async () => {
     const db = openDatabase(":memory:");
     runMigrations(db, migrations);

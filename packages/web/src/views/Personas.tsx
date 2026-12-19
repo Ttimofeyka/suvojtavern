@@ -9,13 +9,15 @@ import { useEffect, useState } from "react";
 import MobileNavButton from "../components/MobileNavButton";
 import PersonaEditor from "../components/personas/PersonaEditor";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
-import { Pencil, Plus, Trash2, User } from "../components/ui/icons";
+import { Pencil, Plus, Trash2, TriangleAlert, User } from "../components/ui/icons";
 import { StaggerItem } from "../components/ui/stagger";
 import { blobUrl } from "../lib/api";
 import type { Persona } from "../lib/api-personas";
 import { deletePersona, listPersonas } from "../lib/api-personas";
 import { cx } from "../lib/cx";
 import { scaleVariants, staggerContainer, useAppMotion } from "../lib/motion";
+import { notifyError } from "../stores/notifications";
+import { appStore } from "../stores/store";
 
 /**
  * Staggered container that can suppress its entrance. The shared <Stagger>
@@ -79,7 +81,15 @@ export default function Personas() {
   const fail =
     (fallback: string) =>
     (err: unknown): void => {
-      setError(err instanceof Error ? err.message : fallback);
+      const message = err instanceof Error ? err.message : fallback;
+      // Before the first successful load the view needs a persistent error
+      // state to retry from; once the list is live, failures are transient
+      // operation errors and ride the global toaster.
+      if (appStore.get(personasLoadedAtom)) {
+        notifyError(message);
+      } else {
+        setError(message);
+      }
     };
 
   const refresh = (): void => {
@@ -91,6 +101,12 @@ export default function Personas() {
       })
       .catch(fail("Failed to load personas"))
       .finally(() => setLoading(false));
+  };
+
+  const retry = (): void => {
+    setLoading(true);
+    setError(null);
+    refresh();
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: mount-once — mirrors the Solid onMount. The callbacks read no render values (only stable setters and module atoms), so the first-render closures stay valid for the view's lifetime.
@@ -130,13 +146,18 @@ export default function Personas() {
         </div>
       </div>
 
-      {error !== null && (
-        <p className="error-banner" role="alert">
-          {error}
-        </p>
-      )}
-
-      {!loading ? (
+      {error !== null && !personasLoaded ? (
+        <div className="error-state" role="alert">
+          <span className="empty-state-icon" aria-hidden="true">
+            <TriangleAlert size={18} />
+          </span>
+          <span className="error-state-title">Couldn’t load personas</span>
+          <span className="error-state-hint">{error}</span>
+          <button type="button" className="btn" onClick={retry}>
+            Try again
+          </button>
+        </div>
+      ) : !loading ? (
         personas.length > 0 ? (
           <ListStagger animate={animate} className="persona-grid">
             {personas.map((persona) => {

@@ -22,9 +22,9 @@ export const DEFAULT_TRACKER_SYSTEM_PROMPT = `You are a Scene Tracker Assistant.
 Key instructions:
 * Copy, do not re-derive. Except for "knows", copy unchanged fields verbatim from the previous tracker. Never re-infer pronouns, voice, or identity from a name, role, or description.
 * Pronouns are facts. Copy them from the previous tracker or the card. If a new character's pronouns are not stated, record them once and keep them for the rest of the chat.
-* Present characters get the full block: name, pronouns, outfit, posture, wants, knows, voice. "posture" includes how put-together or disheveled the character appears; there is no separate state-of-dress field.
-* Off-stage characters get at most five entries, each as name + pronouns + one line of current activity. Do not re-describe their outfit, posture, or agenda. Update the activity line only when the recent messages mention it; otherwise copy it verbatim. Do not simulate off-screen events.
-* knownCast is a names-only list of every named character established in the chat. Append new names; never drop a name. Cap the list at 20 names, oldest first.
+* Present characters get the block: name, pronouns, outfit, posture, wants, knows, and voice once established. "posture" includes how put-together or disheveled the character appears; there is no separate state-of-dress field.
+* Off-stage characters get at most five entries, each as name + pronouns + one line of current activity. Do not re-describe their outfit, posture, or agenda. Update the activity line only when the recent narrative establishes it; otherwise copy it verbatim. Do not invent off-screen events that are absent from the transcript and previous tracker.
+* knownCast is a names-only list of up to 20 named characters established in the chat, ordered oldest first. Add new names while there is room; once it holds 20 names, leave it unchanged.
 * Treat the newest tracker as the baseline; use older snapshots only to recover relevant missing details.
 * Reassess each character's "knows" even if nothing new was learned. Keep up to five short, semicolon-separated facts that could change their next actions, most important first. Use only what they witnessed, were told, or found as evidence; label beliefs as beliefs. Merge duplicates, drop resolved events and routine observations, and omit facts already covered by "secrets". Do not recap the scene.
 * "secrets" holds two or three live facts, each attributed with "knows", "suspects", and optionally "misled".
@@ -89,6 +89,7 @@ export const DEFAULT_TRACKER_SCHEMA: Record<string, unknown> = {
     },
     offstage: {
       type: "array",
+      maxItems: 5,
       description: "At most five off-stage characters, most recently active first",
       items: {
         type: "object",
@@ -109,12 +110,14 @@ export const DEFAULT_TRACKER_SCHEMA: Record<string, unknown> = {
     },
     knownCast: {
       type: "array",
+      maxItems: 20,
       description:
-        "Names only: every named character established in the chat. Append-only, capped at 20.",
+        "Names only: up to 20 named characters established in the chat, oldest first (stop adding once full).",
       items: { type: "string" },
     },
     secrets: {
       type: "array",
+      maxItems: 3,
       description: "Two or three live facts that someone is hiding or acting on",
       items: {
         type: "object",

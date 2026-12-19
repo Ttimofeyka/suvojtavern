@@ -166,6 +166,14 @@ describe("lorebook engine", () => {
     );
   });
 
+  it("repeats stateful global regex keys consistently across scans", () => {
+    bookId = repos.lorebooks.create({ name: "B" }).id;
+    repos.lorebooks.addEntry(bookId, { keys: ["/dragon/g"], content: "Dragon lore." });
+    expect(contents(run(["a mighty dragon soars"]))).toEqual(["Dragon lore."]);
+    // The cached /g RegExp must not resume from the previous test()'s lastIndex.
+    expect(contents(run(["a mighty dragon soars"]))).toEqual(["Dragon lore."]);
+  });
+
   it("resolves recursion: activated content re-enters the scan", async () => {
     bookId = await fixtureBook();
     // Beacon matches directly; its content mentions the spire, which is only

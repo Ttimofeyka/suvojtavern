@@ -182,6 +182,44 @@ function resolveParts(input: TrackerGenerationInput): TrackerSchemaPart[] {
   return input.parts.length > 0 ? input.parts : [{ index: 1, fields: [], schema: input.schema }];
 }
 
+function isSchemaRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Applies schema container limits (`maxItems`) recursively so a model that
+ * over-fills `offstage`, `knownCast`, or `secrets` cannot store an unbounded
+ * snapshot. Arrays keep their leading entries (the schema orders them by
+ * priority: most recently active off-stage first, oldest-first cast).
+ * Unknown fields pass through untouched; objects are rebuilt, never mutated.
+ */
+function normalizeSchemaLimits(value: unknown, schema: unknown): unknown {
+  if (!isSchemaRecord(schema)) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    const rawMax = schema.maxItems;
+    const limit =
+      typeof rawMax === "number" && Number.isSafeInteger(rawMax) && rawMax >= 0
+        ? rawMax
+        : value.length;
+    return value.slice(0, limit).map((item) => normalizeSchemaLimits(item, schema.items));
+  }
+  if (value !== null && typeof value === "object") {
+    const properties = schema.properties;
+    if (!isSchemaRecord(properties)) {
+      return value;
+    }
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      out[key] =
+        properties[key] === undefined ? item : normalizeSchemaLimits(item, properties[key]);
+    }
+    return out;
+  }
+  return value;
+}
+
 function capCharacterKnowledge(data: TrackerData, schema: Record<string, unknown>): TrackerData {
   const properties = schema.properties as
     | {
@@ -233,7 +271,11 @@ export const suvojTrackerMechanism: TrackerMechanism = {
   name: "Suvoj Tracker",
   description: "Scene tracker with JSON-schema-driven generation and repair parsing",
   buildGenerationMessages,
-  parseResponse: (raw, input) => capCharacterKnowledge(parseTrackerResponse(raw), input.schema),
+  parseResponse: (raw, input) =>
+    capCharacterKnowledge(
+      normalizeSchemaLimits(parseTrackerResponse(raw), input.schema) as TrackerData,
+      input.schema,
+    ),
   buildGenerationRequests: (input) => {
     const parts = resolveParts(input);
     if (parts.length <= 1) {
@@ -255,7 +297,10 @@ export const suvojTrackerMechanism: TrackerMechanism = {
   parseResponses: (raws, input) => {
     const parts = resolveParts(input);
     if (parts.length <= 1) {
-      return capCharacterKnowledge(parseTrackerResponse(raws[0] ?? ""), input.schema);
+      return capCharacterKnowledge(
+        normalizeSchemaLimits(parseTrackerResponse(raws[0] ?? ""), input.schema) as TrackerData,
+        input.schema,
+      );
     }
     // Atomic: an unparseable part throws and the whole generation fails, so a
     // partial merge can never be persisted as a complete tracker.
@@ -270,6 +315,9 @@ export const suvojTrackerMechanism: TrackerMechanism = {
         }
       }
     }
-    return capCharacterKnowledge(merged, input.schema);
+    return capCharacterKnowledge(
+      normalizeSchemaLimits(merged, input.schema) as TrackerData,
+      input.schema,
+    );
   },
 };

@@ -91,6 +91,53 @@ export function applySummaryCascade(
   return event;
 }
 
+export interface SummaryInvalidateOptions {
+  repos: Repositories;
+  /** Bus the summary lifecycle event is emitted on; defaults to the process-wide bus. */
+  events?: SummaryEventBus;
+}
+
+/**
+ * Invalidates summaries covering `seqs` after an in-place message edit.
+ * Unlike the deletion cascade the positions still exist, so the edited
+ * position itself (and any surviving neighbors in the dropped ranges) return
+ * to the live window: `deleteIntersecting` drops every summary that touched
+ * the edited text, then one lifecycle event lists the unhidden positions.
+ * Returns null when no summary covered the edited position.
+ */
+export function invalidateSummaryCoverage(
+  opts: SummaryInvalidateOptions,
+  chatId: string,
+  seqs: readonly number[],
+): SummaryLifecycleEvent | null {
+  if (seqs.length === 0) {
+    return null;
+  }
+  const { repos } = opts;
+  const events = opts.events ?? summaryEvents;
+  const deleted = repos.summaries.deleteIntersecting(chatId, seqs);
+  if (deleted.length === 0) {
+    return null;
+  }
+  const survivors = repos.summaries.list(chatId);
+  const unhidden = new Set<number>();
+  for (const row of deleted) {
+    for (const seq of repos.messages.listSeqsBetween(chatId, row.seq_from, row.seq_to)) {
+      if (!coveredByAny(survivors, seq)) {
+        unhidden.add(seq);
+      }
+    }
+  }
+  const event: SummaryLifecycleEvent = {
+    chatId,
+    created: [],
+    deleted,
+    unhiddenSeqs: [...unhidden].sort((a, b) => a - b),
+  };
+  events.emit(event);
+  return event;
+}
+
 export interface SummaryClearOptions {
   repos: Repositories;
   /** Bus the summary lifecycle event is emitted on; defaults to the process-wide bus. */

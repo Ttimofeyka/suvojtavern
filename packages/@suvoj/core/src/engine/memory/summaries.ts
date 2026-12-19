@@ -232,11 +232,8 @@ export const summariesStrategy: MemoryStrategy = {
       return { history: [] };
     }
 
-    // No summarizer injected: degrade to keeping the verbatim window.
-    if (!ctx.summarizeFn) {
-      return { history: history.slice(-config.summarize_after) };
-    }
-
+    // A missing summarizer only prevents assembly-time roll-ups (see
+    // `rollUp`); stored coverage and the injected summary block still apply.
     const summarize = ctx.summarizeFn;
     // Coverage is per-position: a message is hidden iff some summary row
     // (any level) covers its seq (see {@link coveredByAny}). A scalar
@@ -299,7 +296,11 @@ export const summariesStrategy: MemoryStrategy = {
     }
 
     const result: MemoryResult = {
-      history: tail.length > 0 ? tail : history.slice(-config.summarize_after),
+      // Never fall back to re-rendering covered messages when the live
+      // window is empty (e.g. every position is covered after
+      // `summarize_after` was lowered): the summary block is their only
+      // representation.
+      history: tail,
       summary: {
         // The block's span: the included rows' combined range (markers
         // included — they cover their range even when they inject nothing).

@@ -49,18 +49,18 @@ rules.
 
 The ten slot markers, in their default order:
 
-| Marker | Renders |
-|---|---|
-| `main` | the preset's own **main prompt** text — the system prompt that leads every generation. The character's `system_prompt` never overrides it. |
-| `worldInfoBefore` | lorebook activations whose position is *before the character definitions* |
-| `personaDescription` | the active persona's description |
-| `charDescription` | the character's description field |
-| `charPersonality` | the character's personality field, wrapped in the [personality format](#generation-settings) (`{{personality}}` is substituted) — skipped when the field is empty |
-| `scenario` | the character's scenario field, wrapped in the [scenario format](#generation-settings) (`{{scenario}}` is substituted) — skipped when the field is empty |
-| `worldInfoAfter` | lorebook activations positioned after the character definitions (including the author's-note positions) |
-| `dialogueExamples` | the character's `mes_example`, split into blocks on `<START>`; each block is preceded by the [new example chat prompt](#generation-settings) |
-| `chatHistory` | the conversation itself — the [new chat prompt](#generation-settings), the active history, in-chat injections, and lorebook `@depth` entries; then the **dynamic tail**: the memory summary and the tracker state block |
-| `jailbreak` | the preset's own **post-history instructions** — the last word after the chat. The character's `post_history_instructions` never overrides it. |
+| Marker               | Renders                                                                                                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main`               | the preset's own **main prompt** text — the system prompt that leads every generation. The character's `system_prompt` never overrides it.                                                                              |
+| `worldInfoBefore`    | lorebook activations whose position is _before the character definitions_                                                                                                                                               |
+| `personaDescription` | the active persona's description                                                                                                                                                                                        |
+| `charDescription`    | the character's description field                                                                                                                                                                                       |
+| `charPersonality`    | the character's personality field, wrapped in the [personality format](#generation-settings) (`{{personality}}` is substituted) — skipped when the field is empty                                                       |
+| `scenario`           | the character's scenario field, wrapped in the [scenario format](#generation-settings) (`{{scenario}}` is substituted) — skipped when the field is empty                                                                |
+| `worldInfoAfter`     | lorebook activations positioned after the character definitions (including the author's-note positions)                                                                                                                 |
+| `dialogueExamples`   | the character's `mes_example`, split into blocks on `<START>`; each block is preceded by the [new example chat prompt](#generation-settings)                                                                            |
+| `chatHistory`        | the conversation itself — the [new chat prompt](#generation-settings), the active history, in-chat injections, and lorebook `@depth` entries; then the **dynamic tail**: the memory summary and the tracker state block |
+| `jailbreak`          | the preset's own **post-history instructions** — the last word after the chat. The character's `post_history_instructions` never overrides it.                                                                          |
 
 A row switched **off** stays saved but is left out of every generation.
 
@@ -91,11 +91,11 @@ A row switched **off** stays saved but is left out of every generation.
 
 Every row is sent under a role — the label the model sees:
 
-| Role | Read by the model as |
-|---|---|
-| `system` | authoritative instructions and context |
-| `user` | text from you |
-| `assistant` | text from the character |
+| Role        | Read by the model as                   |
+| ----------- | -------------------------------------- |
+| `system`    | authoritative instructions and context |
+| `user`      | text from you                          |
+| `assistant` | text from the character                |
 
 A regular prompt's role is what lets an example steer style: an
 `assistant`-role block reads as something the character already said. Slots
@@ -110,11 +110,11 @@ By default a prompt renders **in place** — at its position in the array.
 Its **Advanced → Injection** control can instead make it an **in-chat depth
 injection**:
 
-| Field | Meaning |
-|---|---|
-| `injection_position` | `0` = in place (array position), `1` = in-chat depth injection |
-| `injection_depth` | how many messages **back from the end** of the chat history it lands (`0` = right after the newest message) |
-| `injection_order` | ordering among injections that share a depth; **higher renders closer to the end** |
+| Field                | Meaning                                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `injection_position` | `0` = in place (array position), `1` = in-chat depth injection                                              |
+| `injection_depth`    | how many messages **back from the end** of the chat history it lands (`0` = right after the newest message) |
+| `injection_order`    | ordering among injections that share a depth; **higher renders closer to the end**                          |
 
 An injected prompt does **not** render at its array position; it is spliced
 into the history at `depth` messages from the end. `LorebookPosition.AtDepth`
@@ -134,14 +134,14 @@ The preset editor's **Generation** section holds the engine settings that
 shape assembly but are not rows. They are stored on the preset under
 `settings`:
 
-| Setting | Default | Meaning |
-|---|---|---|
-| World info scan depth (`scan_depth`) | 2 | how many of the newest history messages the lorebook scans for trigger keys |
-| World info budget (`wi_budget`) | 1024 | token cap for all lorebook entries activated in one prompt |
-| New chat prompt (`new_chat_prompt`) | `[Start a new chat]` | system line inserted at the very start of the chat history, marking where the live conversation begins |
-| New example chat prompt (`new_example_chat_prompt`) | `[Example Chat]` | system line inserted before each example-dialogue block |
-| Personality format (`personality_format`) | `{{char}}'s personality: {{personality}}` | template wrapping the character's personality field |
-| Scenario format (`scenario_format`) | `{{scenario}}` | template wrapping the character's scenario field |
+| Setting                                             | Default                                   | Meaning                                                                                                |
+| --------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| World info scan depth (`scan_depth`)                | 2                                         | how many of the newest history messages the lorebook scans for trigger keys                            |
+| World info budget (`wi_budget`)                     | 1024                                      | token cap for all lorebook entries activated in one prompt                                             |
+| New chat prompt (`new_chat_prompt`)                 | `[Start a new chat]`                      | system line inserted at the very start of the chat history, marking where the live conversation begins |
+| New example chat prompt (`new_example_chat_prompt`) | `[Example Chat]`                          | system line inserted before each example-dialogue block                                                |
+| Personality format (`personality_format`)           | `{{char}}'s personality: {{personality}}` | template wrapping the character's personality field                                                    |
+| Scenario format (`scenario_format`)                 | `{{scenario}}`                            | template wrapping the character's scenario field                                                       |
 
 The two **format** fields are templates: the literal `{{personality}}` /
 `{{scenario}}` placeholder is replaced with that character field's text
@@ -172,14 +172,14 @@ conditional and it renders only when the tag is actually in the prompt:
 {{^has:formatting_constraints}} Pick a sensible length for this scene.{{/has}}
 ```
 
-| Macro | Renders its contents when |
-|---|---|
+| Macro                     | Renders its contents when                   |
+| ------------------------- | ------------------------------------------- |
 | `{{#has:<tag>}}…{{/has}}` | some **enabled** row defines `<tag>…</tag>` |
-| `{{^has:<tag>}}…{{/has}}` | no enabled row defines it |
+| `{{^has:<tag>}}…{{/has}}` | no enabled row defines it                   |
 
 Two rules make this predictable:
 
-- **A tag is "defined" only by a matched pair** — an opening `<tag>` *and*
+- **A tag is "defined" only by a matched pair** — an opening `<tag>` _and_
   a closing `</tag>`. A bare mention (`<npc_voice>` cited inside an
   instruction, or the escaped `` \`<npc_voice>\` `` form) is a reference,
   never a definition, so one block citing another can't make it look
@@ -195,7 +195,7 @@ it was not given. A balanced block costs nothing beyond its own contents;
 a block is left **verbatim** when it is unbalanced (no matching
 `{{/has}}`) or when the tag set was never resolved, so a typo can never
 silently swallow the rest of a prompt. Blocks nest, and macros inside a
-kept block still evaluate (`{{char}}` & co.); macros inside a *dropped*
+kept block still evaluate (`{{char}}` & co.); macros inside a _dropped_
 block do not run, so a `{{setvar}}` the model never sees has no effect.
 
 ---
@@ -206,12 +206,12 @@ Each prompt carries an `injection_trigger` list — SillyTavern's field for
 gating a block to particular generation types. The Suvoj server sets one
 type per run:
 
-| Suvoj request | `injection_trigger` type |
-|---|---|
-| a normal send | `normal` |
-| **Continue** | `continue` |
-| **Regenerate** (including a swipe) | `regenerate` |
-| `swipe` | mapped to `regenerate` — in the prompt engine swipes and regenerates are the same action |
+| Suvoj request                      | `injection_trigger` type                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------- |
+| a normal send                      | `normal`                                                                                 |
+| **Continue**                       | `continue`                                                                               |
+| **Regenerate** (including a swipe) | `regenerate`                                                                             |
+| `swipe`                            | mapped to `regenerate` — in the prompt engine swipes and regenerates are the same action |
 
 An **empty** trigger list means **all generation types** — the default, and
 what every row in a freshly created preset carries. A **non-empty** list
@@ -242,10 +242,10 @@ rows it drives.
 A preset carries two hidden keys under its `settings` — you will not edit
 them by hand, the editor writes them while you build the control:
 
-| Key | Holds |
-|---|---|
-| `controls` | the control definitions: id, label, description, type, options |
-| `control_values` | the chosen option id per control id |
+| Key              | Holds                                                          |
+| ---------------- | -------------------------------------------------------------- |
+| `controls`       | the control definitions: id, label, description, type, options |
+| `control_values` | the chosen option id per control id                            |
 
 A control is **preset-wide, not chat-wide**: it lives on the preset row, so
 flipping it changes how **every chat using that preset** generates. There is
@@ -258,10 +258,10 @@ setting).
 Every control has a `type` that decides how it renders and how many options
 it may carry:
 
-| Type | Renders as | Options |
-|---|---|---|
+| Type     | Renders as | Options                                              |
+| -------- | ---------- | ---------------------------------------------------- |
 | `select` | a dropdown | two or more — the usual “pick one of these” switcher |
-| `toggle` | a switch | exactly two, in `[on, off]` order — an on/off flag |
+| `toggle` | a switch   | exactly two, in `[on, off]` order — an on/off flag   |
 
 The distinction is purely how the choice is presented; the switching rules
 below are identical for both.
@@ -313,9 +313,9 @@ a deliberate “fall through to the label”, never an error.
 
 The built-in **Suvoj Default** preset declares one `select` control:
 
-| Control id | Label | Options (id → label) | Default |
-|---|---|---|---|
-| `pov` | Point of View | `first` → 1st person · `second` → 2nd person · `third` → 3rd person · `hybrid` → Hybrid | `hybrid` |
+| Control id | Label         | Options (id → label)                                                                    | Default  |
+| ---------- | ------------- | --------------------------------------------------------------------------------------- | -------- |
+| `pov`      | Point of View | `first` → 1st person · `second` → 2nd person · `third` → 3rd person · `hybrid` → Hybrid | `hybrid` |
 
 Each option switches exactly the matching pipeline row — `first` turns on
 `1st-person-pov`, `second` `2nd-person-pov`, `third` `3rd-person-pov`,
@@ -325,7 +325,7 @@ exported file always match the dropdown. The default, **Hybrid**, is the same
 row the shipped `prompt_order` leaves enabled, so a chat that never touches
 the control generates exactly what the ST file describes.
 
-The four rows are **not** tagged with a Point of View *group*: the control
+The four rows are **not** tagged with a Point of View _group_: the control
 already owns them, and a group on the same rows would be a second, silent
 mechanism. The other grouped rows (prose style, NSFW, echo, chain of thought)
 are unaffected and still ship as groups.
@@ -340,18 +340,18 @@ the settings — no ids or timestamps, so it can be re-imported cleanly.
 
 **Import** accepts either shape and detects it automatically:
 
-| Shape | Detection | Behaviour |
-|---|---|---|
-| **Native `suvoj.preset`** | no `prompt_order`, prompts carry string `id`s | normalized through the engine schema: defaults filled, missing prompt ids healed into slugs that cannot shadow a slot marker |
+| Shape                                  | Detection                                                             | Behaviour                                                                                                                                                                                               |
+| -------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Native `suvoj.preset`**              | no `prompt_order`, prompts carry string `id`s                         | normalized through the engine schema: defaults filled, missing prompt ids healed into slugs that cannot shadow a slot marker                                                                            |
 | **SillyTavern chat-completion preset** | a `prompt_order` array, or prompts carrying `identifier` with no `id` | converted: `main` / `jailbreak` keep ST's content, other ids become readable slugs, the array follows ST's `prompt_order[0].order`, and prompts missing from the order are appended **visible-but-off** |
 
 Duplicate names are handled by the chosen **conflict policy**:
 
-| Policy | On a same-name preset |
-|---|---|
+| Policy             | On a same-name preset                               |
+| ------------------ | --------------------------------------------------- |
 | **Fail** (default) | nothing is stored; the clash is reported (HTTP 409) |
-| **Keep both** | the import gets a numbered name (`Name 2`, …) |
-| **Replace** | the existing preset is overwritten in place |
+| **Keep both**      | the import gets a numbered name (`Name 2`, …)       |
+| **Replace**        | the existing preset is overwritten in place         |
 
 ST's `new_chat_prompt`, `new_example_chat_prompt`, `personality_format`,
 and `scenario_format` carry over into the [generation
@@ -379,7 +379,7 @@ whether or not the scene needs it. A few habits keep a preset sharp:
   inside the block) so you can see at a glance what is on.
 - **Prefer the native [tracker](./TRACKER.md) over in-prompt state
   blocks.** The prompt assembler is stateless: it renders what is stored
-  and cannot persist anything the model *writes back* into the prompt. A
+  and cannot persist anything the model _writes back_ into the prompt. A
   preset block that asks the model to maintain a state section, or that
   prints a macro expecting the model to fill it in, produces **dead
   macros** — placeholders that never resolve to anything the model wrote.

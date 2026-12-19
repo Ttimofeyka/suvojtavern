@@ -31,6 +31,7 @@ import { cx } from "../lib/cx";
 import { scaleVariants, staggerContainer, useAppMotion } from "../lib/motion";
 import { resolveChoices, settingsControls } from "../lib/preset-controls";
 import { mergeRowsById } from "../lib/row-merge";
+import { notifyError } from "../stores/notifications";
 import { appStore } from "../stores/store";
 
 /**
@@ -346,7 +347,15 @@ export default function Presets() {
   const fail = useCallback(
     (fallback: string) =>
       (err: unknown): void => {
-        setError(err instanceof Error ? err.message : fallback);
+        const message = err instanceof Error ? err.message : fallback;
+        // Before the first successful load the view needs a persistent error
+        // state to retry from; once the list is live, failures are transient
+        // operation errors and ride the global toaster.
+        if (appStore.get(presetsLoadedAtom)) {
+          notifyError(message);
+        } else {
+          setError(message);
+        }
       },
     [],
   );
@@ -504,14 +513,8 @@ export default function Presets() {
       {/* A failed first load is a first-class failure, not an empty library:
           show the danger-tinted error state with a retry INSTEAD of the list
           (which would otherwise render its "No presets yet" empty state
-          underneath this banner). Once anything has loaded successfully, a
-          later refresh/mutation error rides the banner over the live list. */}
-      {error !== null && presetsLoaded && (
-        <p className="error-banner" role="alert">
-          {error}
-        </p>
-      )}
-
+          underneath this banner). Later refresh/mutation errors are transient
+          and ride the global toaster instead. */}
       {error !== null && !presetsLoaded ? (
         <div className="error-state" role="alert">
           <span className="empty-state-icon" aria-hidden="true">

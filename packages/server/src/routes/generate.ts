@@ -15,7 +15,12 @@ import { encodeSseEvent } from "../sse";
 import { generateTrackerSnapshot, trackerSnapshotDTO } from "../tracker/service";
 import type { PersistMode } from "./generate-helpers";
 import { makeSummarizeFn, persistAssistantMessage } from "./generate-helpers";
-import { hasSummarizationWork, summariesConfigFor, summarizeUncovered } from "./generate-summaries";
+import {
+  hasSummarizationWork,
+  personaNameOf,
+  summariesConfigFor,
+  summarizeUncovered,
+} from "./generate-summaries";
 
 const generateBodySchema = z.object({
   preset_id: z.string().optional(),
@@ -226,6 +231,8 @@ export function generateRoutes(deps: RouteDeps): Hono {
               signal,
               profile: summarizeProfile,
               endpoint: summarizeEndpoint,
+              config: summariesConfig,
+              playerName: personaNameOf(deps.repos, chatId),
             }),
             // Plugin-contributed controls (namespaced `plugin:<id>:<control>`)
             // merge OVER the preset's own — the engine maps both into

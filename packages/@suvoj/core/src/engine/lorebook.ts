@@ -195,6 +195,10 @@ function matchKey(
   const regex = compileKeyRegex(trimmed);
   if (regex !== null) {
     try {
+      // The cached RegExp is shared across entries and scans; a pattern
+      // carrying the stateful g/y flag would otherwise resume from the
+      // previous test()'s lastIndex and alternate matches.
+      regex.lastIndex = 0;
       return regex.test(haystack);
     } catch {
       return false;

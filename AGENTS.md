@@ -44,7 +44,7 @@ bun run typecheck:plugins   # tsc -p plugins --noEmit
 - Biome: 2-space, 100 cols, double quotes, semicolons, organized imports.
 - Every first-party source file (`.ts`, `.tsx`, `.css`, `.html`) starts with the MPL-2.0 Exhibit A header from `LICENSE` — copy the block when creating a file. JSON, lockfiles, and vendored `.agents/` files are exempt.
 - Entry modules are import-side-effect-free: boot logic lives behind `if (import.meta.main)` so `bun test` never opens the live DB.
-- Comments are dense and explain *why* — match them.
+- Comments are dense and explain _why_ — match them.
 
 ## Testing
 

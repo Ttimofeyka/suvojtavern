@@ -5,6 +5,7 @@
 import { useEffect, useRef } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import Sidebar from "./components/Sidebar";
+import Toaster from "./components/ui/Toaster";
 import { cx } from "./lib/cx";
 import { useDesign } from "./stores/design";
 import { useLayout } from "./stores/layout";
@@ -94,6 +95,7 @@ function Shell() {
           <Outlet />
         </div>
       </main>
+      <Toaster />
     </div>
   );
 }

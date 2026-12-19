@@ -259,6 +259,13 @@ export default function Characters() {
     requestPage(Math.min(Math.max(1, page), pageCount(total, pageSize)), "jump");
   };
 
+  /** Retries a failed load from page 1, restoring the skeleton meanwhile. */
+  const retryLoad = (): void => {
+    setLoading(true);
+    setLoadError(null);
+    refresh();
+  };
+
   // Tracks the settled ?search= param, the tag filter, the order, AND the page
   // size, so all four drive refetches. A change to any of them resets to page 1.
   // refresh's identity changes exactly when those four do (it is keyed on
@@ -362,9 +369,16 @@ export default function Characters() {
           onNext={() => goToPage(page + 1)}
         />
       ) : (
-        <p className="error-banner" role="alert">
-          {loadError}
-        </p>
+        <div className="error-state" role="alert">
+          <span className="empty-state-icon" aria-hidden="true">
+            <TriangleAlert size={18} />
+          </span>
+          <span className="error-state-title">Couldn’t load characters</span>
+          <span className="error-state-hint">{loadError}</span>
+          <button type="button" className="btn" onClick={retryLoad}>
+            Try again
+          </button>
+        </div>
       )}
       {galleryCharacter !== null && (
         <GalleryManager

@@ -2,8 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import type { Message } from "@suvoj/core";
-import { messageRoleSchema } from "@suvoj/core";
+import { invalidateSummaryCoverage, type Message, messageRoleSchema } from "@suvoj/core";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { RouteDeps } from "../routes-deps";
@@ -155,6 +154,10 @@ export function messagesRoutes(deps: RouteDeps): Hono {
     if (!updated) {
       return c.json({ error: "message not found" }, 404);
     }
+    // An edit makes the row's tracker snapshot and any summary covering its
+    // position stale; drop them so the next prompt sees the edited truth.
+    deps.repos.trackers.deleteForMessage(updated.id);
+    invalidateSummaryCoverage({ repos: deps.repos }, updated.chat_id, [updated.seq]);
     return c.json(updated);
   });
 

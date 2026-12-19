@@ -67,22 +67,22 @@ Unlike a trail of annotations attached to the transcript:
 
 ## Enabling and disabling
 
-The tracker is enabled by default; the master switch lives in
+The tracker is disabled by default; the master switch lives in
 **Settings → Tracker**. While it is off, no snapshots are generated and
 nothing is injected into prompts. Chats, memory, and summaries are never
-affected — turn the tracker back on whenever you want, and generation
+affected — turn the tracker on whenever you want, and generation
 resumes.
 
 ---
 
 ## Generating snapshots
 
-| Auto mode | When a snapshot is generated | Where it attaches |
-|---|---|---|
-| **After reply** (default) | right after the model's reply completes — the snapshot reflects the latest exchange | the persisted reply's own swipe |
-| **Before reply** | just before the next generation, so the freshest possible snapshot is in the prompt for that reply | the current tail's active message (the reply does not exist yet) |
-| **After user message** | when you send the next message — the previous reply is tracked, so the snapshot reflects the exchange that turn left behind | the previous position's selected swipe (the new user turn is not part of the tracker prompt) |
-| **Manual** | never automatically — you decide when | the current tail's active message |
+| Auto mode                 | When a snapshot is generated                                                                                                | Where it attaches                                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **After reply** (default) | right after the model's reply completes — the snapshot reflects the latest exchange                                         | the persisted reply's own swipe                                                              |
+| **Before reply**          | just before the next generation, so the freshest possible snapshot is in the prompt for that reply                          | the current tail's active message (the reply does not exist yet)                             |
+| **After user message**    | when you send the next message — the previous reply is tracked, so the snapshot reflects the exchange that turn left behind | the previous position's selected swipe (the new user turn is not part of the tracker prompt) |
+| **Manual**                | never automatically — you decide when                                                                                       | the current tail's active message                                                            |
 
 Whatever the mode, the **generate action in the tracker panel** runs a
 snapshot on demand, with the same settings the automatic modes use — handy
@@ -143,11 +143,11 @@ shows a label (`Tracking…` by default) with an optional pulsing dot. The
 indicator is configured in **Settings → Chat**, separate from the tracker
 config in **Settings → Tracker**:
 
-| Setting | Default | Meaning |
-|---|---|---|
-| Show | on | master switch; off hides the pill completely |
-| Label | `Tracking…` | pill text; empty shows the dot only (max 40 characters) |
-| Pulsing dot | on | animate a small dot beside the label |
+| Setting     | Default     | Meaning                                                 |
+| ----------- | ----------- | ------------------------------------------------------- |
+| Show        | on          | master switch; off hides the pill completely            |
+| Label       | `Tracking…` | pill text; empty shows the dot only (max 40 characters) |
+| Pulsing dot | on          | animate a small dot beside the label                    |
 
 The indicator is a **display setting only** — it is stored with the app
 settings, not in the tracker config, and never affects generation or
@@ -160,22 +160,23 @@ injection. Hiding it does not stop snapshots from being generated.
 All settings live in **Settings → Tracker** and are **global** — they
 apply to every chat:
 
-| Setting | Default | Meaning |
-|---|---|---|
-| Enabled | on | master switch for generation and injection |
-| Mechanism | `suvoj-tracker` | which generation mechanism runs ([plugins](#plugin-mechanisms-and-tabs)) |
-| Auto mode | After reply | when snapshots are generated ([modes](#generating-snapshots)) |
-| Connection profile | Default | profile used for tracker calls ([above](#connection-profile)) |
-| Message window | 0 (all) | how many recent messages are sent to the tracker |
-| Previous trackers | 2 | how many earlier positions contribute selected-swipe snapshots to a generation |
-| Max response tokens | 8192 | response cap for the tracker call |
-| System prompt | built-in | the tracker model's instructions |
-| Invisible mode | off | hide the tracker UI while it keeps working |
+| Setting             | Default         | Meaning                                                                        |
+| ------------------- | --------------- | ------------------------------------------------------------------------------ |
+| Enabled             | off             | master switch for generation and injection                                     |
+| Mechanism           | `suvoj-tracker` | which generation mechanism runs ([plugins](#plugin-mechanisms-and-tabs))       |
+| Auto mode           | After reply     | when snapshots are generated ([modes](#generating-snapshots))                  |
+| Connection profile  | Default         | profile used for tracker calls ([above](#connection-profile))                  |
+| Message window      | 6               | how many recent messages are sent to the tracker                               |
+| Previous trackers   | 2               | how many earlier positions contribute selected-swipe snapshots to a generation |
+| Max response tokens | 8192            | response cap for the tracker call                                              |
+| System prompt       | built-in        | the tracker model's instructions                                               |
+| Invisible mode      | off             | hide the tracker UI while it keeps working                                     |
 
 Notes on the fiddly ones:
 
-- **Message window** — `0` sends the whole chat; larger windows cost more
-  tokens per snapshot but give the tracker more to work with.
+- **Message window** — `0` sends the whole chat; the default `6` sends only
+  the newest six messages. Larger windows cost more tokens per snapshot but
+  give the tracker more to work with.
 - **Previous trackers** — each previous snapshot is drawn from the
   **selected swipe** of a position strictly before the target's; up to this
   many positions contribute (oldest → newest) so the scene evolves smoothly
@@ -216,17 +217,17 @@ providers reuse through prefix caching, and a long context's attention is
 weakest in the middle — so the freshest scene state belongs at the end, not
 interleaved with the canon.
 
-| Setting | Default | Meaning |
-|---|---|---|
-| Count | 1 | how many of the newest **positions'** selected-swipe snapshots are injected, oldest → newest; **0 disables injection** |
-| Role | `system` | role of the injected message: `user`, `assistant`, or `system` |
-| Format | `Plain text` | how each snapshot is rendered: `Plain text` (the default) emits compact `key: value` lines plus a read-only guard and **no fence**; `JSON` is the opt-in fenced ` ```json ` form — byte-identical to what the tracker generator itself is asked to produce |
-| Header | `Tracker:` | label line above the block; empty means no header |
+| Setting | Default      | Meaning                                                                                                                                                                                                                                                    |
+| ------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Count   | 1            | how many of the newest **positions'** selected-swipe snapshots are injected, oldest → newest; **0 disables injection**                                                                                                                                     |
+| Role    | `system`     | role of the injected message: `user`, `assistant`, or `system`                                                                                                                                                                                             |
+| Format  | `Plain text` | how each snapshot is rendered: `Plain text` (the default) emits compact `key: value` lines plus a read-only guard and **no fence**; `JSON` is the opt-in fenced ` ```json ` form — byte-identical to what the tracker generator itself is asked to produce |
+| Header  | `Tracker:`   | label line above the block; empty means no header                                                                                                                                                                                                          |
 
 With the defaults, the injected message looks like this — a message the
 user never sees in the chat:
 
-````text
+```text
 Tracker:
 Read-only reference state — never repeat, quote, or output this block in your reply, and never emit scene-state JSON in your response.
 location: back room of the Gilded Boar, a low-ceilinged cellar beneath the taproom, Riverside district, Brindleport
@@ -255,7 +256,7 @@ secrets:
     knows: Mira
     suspects: Kael
     misled: the stranger
-````
+```
 
 Set **Format** to `JSON` to inject the same snapshot as a fenced
 ` ```json ` block instead — the opt-in alternative shown below (here
@@ -319,12 +320,12 @@ snapshot JSON are untouched.
 
 A preset defines what a snapshot is and how it looks:
 
-| Part | Role |
-|---|---|
-| **JSON schema** | the shape the tracker model must produce; the built-in mechanism includes it (plus a worked example generated from it) in the tracker prompt |
+| Part                    | Role                                                                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **JSON schema**         | the shape the tracker model must produce; the built-in mechanism includes it (plus a worked example generated from it) in the tracker prompt |
 | **Generation requests** | how many parallel requests generate the schema, and which top-level field each request covers ([below](#splitting-a-schema-across-requests)) |
-| **HTML template** | how the panel renders the snapshot JSON (syntax below) |
-| **CSS** | scoped styling for the panel |
+| **HTML template**       | how the panel renders the snapshot JSON (syntax below)                                                                                       |
+| **CSS**                 | scoped styling for the panel                                                                                                                 |
 
 Presets are edited with **form** editors or **raw** editors — switch
 between them as you like. The **live preview** renders the template with
@@ -378,14 +379,14 @@ plugin-contributed. The frame injects these custom properties into the
 iframe, each resolved from the theme's own colors, so a stylesheet can
 theme itself instead of hardcoding:
 
-| Token | Role |
-|---|---|
-| `--tf-card-bg`, `--tf-card-fg`, `--tf-card-border` | the card: surface, text, edge |
-| `--tf-section-bg`, `--tf-section-border` | collapsible section wells and their hairlines |
-| `--tf-label`, `--tf-section-name` | field labels and section headings |
-| `--tf-scene-accent` | warm scene accent (section's left border) |
-| `--tf-character-accent`, `--tf-character-name` | character card border and name |
-| `--tf-topic-fg`, `--tf-topic-bg`, `--tf-topic-border` | topic pills |
+| Token                                                 | Role                                          |
+| ----------------------------------------------------- | --------------------------------------------- |
+| `--tf-card-bg`, `--tf-card-fg`, `--tf-card-border`    | the card: surface, text, edge                 |
+| `--tf-section-bg`, `--tf-section-border`              | collapsible section wells and their hairlines |
+| `--tf-label`, `--tf-section-name`                     | field labels and section headings             |
+| `--tf-scene-accent`                                   | warm scene accent (section's left border)     |
+| `--tf-character-accent`, `--tf-character-name`        | character card border and name                |
+| `--tf-topic-fg`, `--tf-topic-bg`, `--tf-topic-border` | topic pills                                   |
 
 Colors you write yourself still win over these tokens, so a preset with its
 own palette keeps it under every theme.
@@ -441,10 +442,10 @@ changes generation, injection, or retention.
 
 Two delete actions, with different scopes:
 
-| Action | Scope |
-|---|---|
-| Panel trash icon (🗑) | deletes only the tracker attached to the **shown** message/swipe (`DELETE /api/messages/:id/tracker`) |
-| **Clear all trackers** (bottom of the **Tracker** drawer tab) | deletes every tracker of the chat, across all messages and swipes (`DELETE /api/chats/:id/tracker`) |
+| Action                                                        | Scope                                                                                                 |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Panel trash icon (🗑)                                          | deletes only the tracker attached to the **shown** message/swipe (`DELETE /api/messages/:id/tracker`) |
+| **Clear all trackers** (bottom of the **Tracker** drawer tab) | deletes every tracker of the chat, across all messages and swipes (`DELETE /api/chats/:id/tracker`)   |
 
 The trash icon targets the selected swipe's row, so sibling swipes keep
 their trackers. **Clear all trackers** sits at the bottom of the Tracker

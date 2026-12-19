@@ -21,6 +21,12 @@ function Probe(): null {
   return null;
 }
 
+/** Module-level consumer so the hook factory stays out of the test bodies. */
+function Consumer({ capture }: { capture: (close: () => void) => void }): null {
+  capture(useModalClose());
+  return null;
+}
+
 describe("useModalClose", () => {
   it("throws when called outside any <Modal> descendant", () => {
     expect(() => renderToStaticMarkup(createElement(Probe))).toThrow(/inside a <Modal>/);
@@ -32,13 +38,12 @@ describe("useModalClose", () => {
       calls.push("close");
     };
     let resolved: (() => void) | null = null;
-    function Consumer(): null {
-      resolved = useModalClose();
-      return null;
-    }
-
     renderToStaticMarkup(
-      createElement(ModalCloseContext.Provider, { value: close }, createElement(Consumer)),
+      createElement(
+        ModalCloseContext.Provider,
+        { value: close },
+        createElement(Consumer, { capture: (fn) => (resolved = fn) }),
+      ),
     );
 
     expect(resolved).toBe(close);
@@ -56,11 +61,6 @@ describe("useModalClose", () => {
       calls.push("inner");
     };
     let resolved: (() => void) | null = null;
-    function Consumer(): null {
-      resolved = useModalClose();
-      return null;
-    }
-
     // Mirrors a real stack: a lorebook editor modal (outer) whose body renders
     // an entry editor modal (inner). A consumer inside the inner body must get
     // the inner close, not the outer one.
@@ -68,7 +68,11 @@ describe("useModalClose", () => {
       createElement(
         ModalCloseContext.Provider,
         { value: outer },
-        createElement(ModalCloseContext.Provider, { value: inner }, createElement(Consumer)),
+        createElement(
+          ModalCloseContext.Provider,
+          { value: inner },
+          createElement(Consumer, { capture: (fn) => (resolved = fn) }),
+        ),
       ),
     );
 

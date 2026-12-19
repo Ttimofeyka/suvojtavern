@@ -60,13 +60,13 @@ mkdir plugins/my-plugin
 import { definePlugin } from "@suvoj/plugin-sdk";
 
 export default definePlugin({
-  id: "my-plugin",           // kebab-case, unique, stable
+  id: "my-plugin", // kebab-case, unique, stable
   name: "My Plugin",
   version: "0.1.0",
   description: "What it does",
 
   setup(ctx) {
-    ctx.log("hello");        // → console: [plugin:my-plugin] hello
+    ctx.log("hello"); // → console: [plugin:my-plugin] hello
     return {
       onResponse(event) {
         return `${event.content}\n\n— My Plugin`;
@@ -142,12 +142,12 @@ interface PluginContext {
   pluginId: string;
   settings: {
     get<T = unknown>(key: string): T | undefined; // stored value or schema default
-    all(): Record<string, unknown>;               // every setting merged
+    all(): Record<string, unknown>; // every setting merged
   };
   controls: {
-    get<T = string>(id: string): T | null;        // this plugin's OWN control, by BARE id
-    all(): Record<string, string>;                // every own control, bare id → option id
-    set(id: string, value: string): void;         // persist + fire onControlChange
+    get<T = string>(id: string): T | null; // this plugin's OWN control, by BARE id
+    all(): Record<string, string>; // every own control, bare id → option id
+    set(id: string, value: string): void; // persist + fire onControlChange
   };
   log(...args: unknown[]): void; // console logging with the [plugin:<id>] prefix
 }
@@ -185,9 +185,9 @@ interface BeforeGenerateEvent {
   chat: Chat;
   character: Character;
   persona: Persona | null;
-  messages: PromptMessage[];   // { role, content, name? }
+  messages: PromptMessage[]; // { role, content, name? }
   sampling: Record<string, unknown>;
-  controls: ControlValues;     // the merged control map, see below
+  controls: ControlValues; // the merged control map, see below
 }
 ```
 
@@ -219,7 +219,7 @@ Fires once when the model reply completes, **before it is persisted**.
 ```ts
 interface ResponseEvent {
   chatId: string;
-  content: string;                          // the model's reply
+  content: string; // the model's reply
   metadata: Record<string, unknown> | null; // e.g. reasoning capture
 }
 ```
@@ -235,7 +235,10 @@ Fires for every streamed content chunk. Observation only — the return
 value is ignored, deltas reach the client unmodified.
 
 ```ts
-interface DeltaEvent { chatId: string; content: string }
+interface DeltaEvent {
+  chatId: string;
+  content: string;
+}
 ```
 
 Use it for live side effects: token counters, mood trackers, "the model is
@@ -250,8 +253,8 @@ bus, plus an `event` discriminator). Observation only.
 interface ChatEvent {
   event: "beforeInsert" | "afterInsert" | "beforeEdit" | "afterEdit" | "beforeDelete";
   chatId: string;
-  message?: Message;   // the full row (id, seq, metadata, ...)
-  previous?: Message;  // pre-edit row, for edit events
+  message?: Message; // the full row (id, seq, metadata, ...)
+  previous?: Message; // pre-edit row, for edit events
 }
 ```
 
@@ -266,10 +269,10 @@ Fires whenever a control value changes — a preset control via
 ```ts
 interface ControlChangeEvent {
   source: "preset" | "plugin"; // which kind of control changed
-  ownerId: string;             // the preset id, or the plugin id
-  controlId: string;           // the control's own id (bare, in both cases)
-  value: string;               // the newly chosen OPTION id
-  values: ControlValues;       // the resolved map AFTER the change
+  ownerId: string; // the preset id, or the plugin id
+  controlId: string; // the control's own id (bare, in both cases)
+  value: string; // the newly chosen OPTION id
+  values: ControlValues; // the resolved map AFTER the change
 }
 ```
 
@@ -297,7 +300,7 @@ fails because of it.
 
 > **Cascade cap.** A handler that writes another control re-enters
 > `onControlChange` synchronously. The host allows up to 16 nested levels and
-> then stops *notifying* (the write itself still persists) — a natural cascade
+> then stops _notifying_ (the write itself still persists) — a natural cascade
 > is fine, a mutual-write loop cannot hang the server.
 
 ### `onPanelData(event)` — feed a drawer tab
@@ -308,15 +311,15 @@ polling. Derive the tab's data root from the chat context and return it.
 
 ```ts
 interface PanelDataEvent {
-  pluginId: string;             // your plugin's id
-  chatId: string;               // the chat whose drawer is open
-  tab: DrawerTab;               // the tab being opened (its declaration)
-  chat: Chat | null;            // the chat row (title, links)
-  character: Character | null;  // the chat's character, when known
-  persona: Persona | null;      // the user's active persona, when known
-  messages: PromptMessage[];    // the chat's active history, seq-ordered
-  hiddenSeqs: number[];         // positions currently covered by a summary row
-  controls: ControlValues;      // the merged control map (see onBeforeGenerate)
+  pluginId: string; // your plugin's id
+  chatId: string; // the chat whose drawer is open
+  tab: DrawerTab; // the tab being opened (its declaration)
+  chat: Chat | null; // the chat row (title, links)
+  character: Character | null; // the chat's character, when known
+  persona: Persona | null; // the user's active persona, when known
+  messages: PromptMessage[]; // the chat's active history, seq-ordered
+  hiddenSeqs: number[]; // positions currently covered by a summary row
+  controls: ControlValues; // the merged control map (see onBeforeGenerate)
 }
 ```
 
@@ -353,34 +356,53 @@ UI renders automatically — no frontend code needed.
 import type { SettingField } from "@suvoj/plugin-sdk";
 
 const settings: SettingField[] = [
-  { key: "enabled",  label: "Append signature", type: "boolean", default: false,
-    hint: "Adds the signature to every reply." },
+  {
+    key: "enabled",
+    label: "Append signature",
+    type: "boolean",
+    default: false,
+    hint: "Adds the signature to every reply.",
+  },
   { key: "signature", label: "Signature text", type: "string", default: "— me" },
-  { key: "notes", label: "Notes", type: "textarea", default: "",
-    placeholder: "Anything you want to remember…" },
-  { key: "temperature", label: "Override temperature", type: "number",
-    default: 1, min: 0, max: 2 },
-  { key: "style", label: "Style", type: "select", default: "concise",
+  {
+    key: "notes",
+    label: "Notes",
+    type: "textarea",
+    default: "",
+    placeholder: "Anything you want to remember…",
+  },
+  { key: "temperature", label: "Override temperature", type: "number", default: 1, min: 0, max: 2 },
+  {
+    key: "style",
+    label: "Style",
+    type: "select",
+    default: "concise",
     options: [
       { label: "Concise", value: "concise" },
       { label: "Verbose", value: "verbose" },
-    ] },
-  { key: "tags", label: "Tags", type: "multiselect", default: ["draft"],
+    ],
+  },
+  {
+    key: "tags",
+    label: "Tags",
+    type: "multiselect",
+    default: ["draft"],
     options: [
       { label: "Draft", value: "draft" },
       { label: "Final", value: "final" },
-    ] },
+    ],
+  },
 ];
 ```
 
-| Field part | Meaning |
-|---|---|
-| `key` | Storage key; unique within the plugin. |
-| `label` / `hint` / `placeholder` | Presentation (`placeholder` applies to `string` and `textarea`). |
-| `type` | `boolean` \| `string` \| `number` \| `select` \| `textarea` \| `multiselect` |
-| `default` | Value when the user never touched it — must match `type`: a `string[]` for `multiselect`, otherwise a single value. |
-| `options` | Selectable values (required for `select`/`multiselect`). |
-| `min` / `max` | Number bounds, enforced on write. |
+| Field part                       | Meaning                                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `key`                            | Storage key; unique within the plugin.                                                                              |
+| `label` / `hint` / `placeholder` | Presentation (`placeholder` applies to `string` and `textarea`).                                                    |
+| `type`                           | `boolean` \| `string` \| `number` \| `select` \| `textarea` \| `multiselect`                                        |
+| `default`                        | Value when the user never touched it — must match `type`: a `string[]` for `multiselect`, otherwise a single value. |
+| `options`                        | Selectable values (required for `select`/`multiselect`).                                                            |
+| `min` / `max`                    | Number bounds, enforced on write.                                                                                   |
 
 The two richer types:
 
@@ -417,15 +439,15 @@ A **control** is a named, mutually-exclusive choice with a small switcher UI.
 Plugins and presets both declare them, but they are different things, and the
 difference is worth stating plainly:
 
-| | Preset control | Plugin control |
-|---|---|---|
-| Owned by | a preset's `settings` JSON | the plugin's definition |
-| Stored under | `settings.controls` / `settings.control_values` | `plugin:<id>:control_values` |
-| What it switches | the preset's own prompt rows' `enabled` flags | nothing — it is a pure value |
-| Has `prompts`? | yes (`ControlOption.prompts`) | **no** — [see below](#why-a-plugin-control-has-no-prompts) |
-| Read by prompt text | `{{ui:<controlId>}}` | `{{ui:plugin:<pluginId>:<controlId>}}` |
-| Read by code | not by plugins | `ctx.controls` and the `controls` map on events |
-| Rendered in | the Presets page card | the plugin's card in Settings → Plugins |
+|                     | Preset control                                  | Plugin control                                             |
+| ------------------- | ----------------------------------------------- | ---------------------------------------------------------- |
+| Owned by            | a preset's `settings` JSON                      | the plugin's definition                                    |
+| Stored under        | `settings.controls` / `settings.control_values` | `plugin:<id>:control_values`                               |
+| What it switches    | the preset's own prompt rows' `enabled` flags   | nothing — it is a pure value                               |
+| Has `prompts`?      | yes (`ControlOption.prompts`)                   | **no** — [see below](#why-a-plugin-control-has-no-prompts) |
+| Read by prompt text | `{{ui:<controlId>}}`                            | `{{ui:plugin:<pluginId>:<controlId>}}`                     |
+| Read by code        | not by plugins                                  | `ctx.controls` and the `controls` map on events            |
+| Rendered in         | the Presets page card                           | the plugin's card in Settings → Plugins                    |
 
 A plugin control is an **app-level value the plugin owns**: "verbosity",
 "target language", "answer style". The plugin decides what the value means.
@@ -438,11 +460,11 @@ import { definePlugin, type PluginControl } from "@suvoj/plugin-sdk";
 
 const controls: PluginControl[] = [
   {
-    id: "verbosity",              // kebab-case, unique per plugin
+    id: "verbosity", // kebab-case, unique per plugin
     label: "Verbosity",
     description: "How much detail the plugin asks the model for.",
-    type: "select",               // "select" (dropdown) or "toggle" (switch)
-    default: "balanced",          // option id when the user never chose
+    type: "select", // "select" (dropdown) or "toggle" (switch)
+    default: "balanced", // option id when the user never chose
     options: [
       // `value` is the text {{ui:…}} expands to; empty → label, else id.
       { id: "terse", label: "Terse", value: "be terse" },
@@ -525,8 +547,8 @@ namespace is implied):
 ```ts
 interface PluginControlsReader {
   get<T = string>(id: string): T | null; // resolved OPTION id; null if undeclared
-  all(): Record<string, string>;          // every own control, bare id → option id
-  set(id: string, value: string): void;   // persist + fire onControlChange
+  all(): Record<string, string>; // every own control, bare id → option id
+  set(id: string, value: string): void; // persist + fire onControlChange
 }
 ```
 
@@ -598,10 +620,14 @@ const keepLast: MemoryStrategy = {
       history: trimmed,
       // Optional summary rendered after the history (and before the
       // tracker state block):
-      summary: history.length > trimmed.length
-        ? { seqFrom: history[0]!.seq, seqTo: history[history.length - trimmed.length - 1]!.seq,
-            text: "[Earlier conversation elided]" }
-        : undefined,
+      summary:
+        history.length > trimmed.length
+          ? {
+              seqFrom: history[0]!.seq,
+              seqTo: history[history.length - trimmed.length - 1]!.seq,
+              text: "[Earlier conversation elided]",
+            }
+          : undefined,
     };
   },
 };
@@ -706,7 +732,9 @@ const sceneDigest: TrackerMechanism = {
         role: "system",
         content:
           "Previous digest (keep consistent and build on it):\n" +
-          "```json\n" + JSON.stringify(tracker, null, 2) + "\n```",
+          "```json\n" +
+          JSON.stringify(tracker, null, 2) +
+          "\n```",
       });
     }
 
@@ -793,16 +821,16 @@ parseResponses(raws, input) {
 
 `TrackerGenerationInput` gives you everything the built-in gets:
 
-| Field | Meaning |
-|---|---|
-| `chat` | The chat row the snapshot belongs to. |
-| `character` | The chat's character, or `null`. |
-| `persona` | The user's active persona, or `null`. |
-| `messages` | Windowed active history — per the user's message-window setting (`0` = all). |
+| Field              | Meaning                                                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chat`             | The chat row the snapshot belongs to.                                                                                                                                |
+| `character`        | The chat's character, or `null`.                                                                                                                                     |
+| `persona`          | The user's active persona, or `null`.                                                                                                                                |
+| `messages`         | Windowed active history — per the user's message-window setting (`0` = all).                                                                                         |
 | `previousTrackers` | The selected-swipe snapshots of positions before the target's, **oldest → newest** (the target's own position is excluded, so a regenerated swipe starts from zero). |
-| `config` | The full tracker configuration (windows, system prompt, …). |
-| `schema` | The **active schema preset object** — when your mechanism is schema-driven like the built-in. |
-| `parts` | The **resolved generation plan** — one entry per request (`index`, `fields`, `schema`); always at least one. Single-request mechanisms can ignore it. |
+| `config`           | The full tracker configuration (windows, system prompt, …).                                                                                                          |
+| `schema`           | The **active schema preset object** — when your mechanism is schema-driven like the built-in.                                                                        |
+| `parts`            | The **resolved generation plan** — one entry per request (`index`, `fields`, `schema`); always at least one. Single-request mechanisms can ignore it.                |
 
 If the configured mechanism id is missing (its plugin got disabled), the
 server falls back to the built-in `suvoj-tracker` mechanism with a logged
@@ -853,13 +881,13 @@ because a disabled plugin contributes nothing.
 import { definePlugin, type PluginTheme } from "@suvoj/plugin-sdk";
 
 const moss: PluginTheme = {
-  id: "moss",              // kebab-case; must not collide with a built-in
-  name: "Moss",            // the name shown in the picker
-  kind: "dark",            // "dark" | "light" — drives color-scheme
+  id: "moss", // kebab-case; must not collide with a built-in
+  name: "Moss", // the name shown in the picker
+  kind: "dark", // "dark" | "light" — drives color-scheme
   vars: {
-    "--bg": "#121a16",         // required, concrete #rrggbb hex
-    "--bg-elev": "#1b2620",    // required, concrete #rrggbb hex
-    "--bg-subtle": "#0c1210",  // required, concrete #rrggbb hex
+    "--bg": "#121a16", // required, concrete #rrggbb hex
+    "--bg-elev": "#1b2620", // required, concrete #rrggbb hex
+    "--bg-subtle": "#0c1210", // required, concrete #rrggbb hex
     "--fg": "#e8efe9",
     "--fg-muted": "#a3b6a8",
     // … the remaining required tokens (see the contract below)
@@ -877,12 +905,12 @@ export default definePlugin({
 
 ### The `PluginTheme` shape
 
-| Field | Meaning |
-|---|---|
-| `id` | Unique kebab-case (`^[a-z0-9-]+$`). May not reuse a built-in — see reserved ids below. |
-| `name` | Display name in the Appearance picker. |
-| `kind` | `"dark"` or `"light"`; becomes the rule's `color-scheme`. |
-| `vars` | Every CSS custom property of the palette, keyed by token name (`"--bg"`, …). |
+| Field  | Meaning                                                                                |
+| ------ | -------------------------------------------------------------------------------------- |
+| `id`   | Unique kebab-case (`^[a-z0-9-]+$`). May not reuse a built-in — see reserved ids below. |
+| `name` | Display name in the Appearance picker.                                                 |
+| `kind` | `"dark"` or `"light"`; becomes the rule's `color-scheme`.                              |
+| `vars` | Every CSS custom property of the palette, keyed by token name (`"--bg"`, …).           |
 
 ### The token contract
 
@@ -982,9 +1010,9 @@ plus an `onPanelData` hook producing the tab's data.
 import { definePlugin, type DrawerTab } from "@suvoj/plugin-sdk";
 
 const quotesTab: DrawerTab = {
-  id: "quotes",           // unique; `tracker` and `summaries` are reserved
+  id: "quotes", // unique; `tracker` and `summaries` are reserved
   label: "Quotes",
-  icon: "Quote",          // lucide icon name (falls back to Puzzle)
+  icon: "Quote", // lucide icon name (falls back to Puzzle)
   htmlTemplate: `
     {{#if headline}}<h3>{{headline}}</h3>{{/if}}
     <ul class="quotes">
@@ -1057,15 +1085,15 @@ GET /api/plugins/:pluginId/tabs/:tabId/data?chatId=<id>
 
 The event carries the full chat context:
 
-| Field | Meaning |
-|---|---|
-| `pluginId` | Your plugin's id. |
-| `chatId` | The chat whose drawer is open. |
-| `tab` | The `DrawerTab` being opened (your own declaration). |
-| `chat` | The chat row — `title`, character/persona links, … (`null` when unknown). |
-| `character` | The chat's character (`name`, `description`, …) or `null`. |
-| `persona` | The user's active persona or `null`. |
-| `messages` | The chat's active history as prompt messages, seq-ordered. |
+| Field       | Meaning                                                                   |
+| ----------- | ------------------------------------------------------------------------- |
+| `pluginId`  | Your plugin's id.                                                         |
+| `chatId`    | The chat whose drawer is open.                                            |
+| `tab`       | The `DrawerTab` being opened (your own declaration).                      |
+| `chat`      | The chat row — `title`, character/persona links, … (`null` when unknown). |
+| `character` | The chat's character (`name`, `description`, …) or `null`.                |
+| `persona`   | The user's active persona or `null`.                                      |
+| `messages`  | The chat's active history as prompt messages, seq-ordered.                |
 
 ### Template syntax
 
@@ -1073,13 +1101,13 @@ Tab templates use the same tiny template language as the tracker's HTML
 presets ([TRACKER.md](./TRACKER.md)); the data root is the route's `data`
 field — the `onPanelData` JSON:
 
-| Syntax | Meaning |
-|---|---|
-| `{{path.to.value}}` | Dot-path interpolation, **HTML-escaped**. |
-| `{{{path}}}` | Unescaped — use with care (only for markup you generate). |
-| `{{#each array}} … {{/each}}` | Iterate; inside use `{{this}}`, `{{this.field}}`, `{{@index}}`. |
-| `{{#if path}} … {{else}} … {{/if}}` | Truthiness check. |
-| `{{join array ", "}}` | Join an array of strings/numbers. |
+| Syntax                              | Meaning                                                         |
+| ----------------------------------- | --------------------------------------------------------------- |
+| `{{path.to.value}}`                 | Dot-path interpolation, **HTML-escaped**.                       |
+| `{{{path}}}`                        | Unescaped — use with care (only for markup you generate).       |
+| `{{#each array}} … {{/each}}`       | Iterate; inside use `{{this}}`, `{{this.field}}`, `{{@index}}`. |
+| `{{#if path}} … {{else}} … {{/if}}` | Truthiness check.                                               |
+| `{{join array ", "}}`               | Join an array of strings/numbers.                               |
 
 ```html
 <h2>{{chat.title}}</h2>                                    <!-- escaped -->
@@ -1108,15 +1136,15 @@ is scoped to the tab's own content.
 
 ## Lifecycle & persistence
 
-| Moment | What happens |
-|---|---|
-| **Discovery** | Server start / **Reload** scans `plugins/*/`, imports each entry, validates id/name/version/setup shape. |
+| Moment         | What happens                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Discovery**  | Server start / **Reload** scans `plugins/*/`, imports each entry, validates id/name/version/setup shape.                                                                                                      |
 | **Activation** | Enabled plugins run `setup(ctx)`; declared registrations apply — strategies/stages/mechanisms/tabs register, themes join the Appearance picker, `globalCss` is injected; `onChatEvent` subscribes to the bus. |
-| **New plugin** | Defaults to **disabled** — installing is dropping a folder in and pressing Reload; enable it from the list to activate it. |
-| **Disable** | `onUnload()` runs, all registrations disposed (strategies/mechanisms unregistered, stages removed, tabs withdrawn, themes and `globalCss` removed, bus unsubscribed), flag persisted. |
-| **Enable** | Flag persisted, plugin re-activates (`setup` runs again). |
-| **Reload** | Everything unloads, the folder rescans, still-enabled plugins re-activate with **fresh module source** (edited code is re-imported). |
-| **Removal** | Delete the folder + Reload; its settings keys (`plugin:<id>:*`) can be dropped manually if desired. |
+| **New plugin** | Defaults to **disabled** — installing is dropping a folder in and pressing Reload; enable it from the list to activate it.                                                                                    |
+| **Disable**    | `onUnload()` runs, all registrations disposed (strategies/mechanisms unregistered, stages removed, tabs withdrawn, themes and `globalCss` removed, bus unsubscribed), flag persisted.                         |
+| **Enable**     | Flag persisted, plugin re-activates (`setup` runs again).                                                                                                                                                     |
+| **Reload**     | Everything unloads, the folder rescans, still-enabled plugins re-activate with **fresh module source** (edited code is re-imported).                                                                          |
+| **Removal**    | Delete the folder + Reload; its settings keys (`plugin:<id>:*`) can be dropped manually if desired.                                                                                                           |
 
 Enabled state survives restarts; a plugin the user enabled stays enabled
 across reloads and restarts, and a disabled one stays disabled.
@@ -1141,10 +1169,10 @@ behavior. A plugin's `package.json` `main` is resolved as-is and runs at that
 same trust level (it must resolve inside the plugin's own folder).
 
 - **Import/validation failure** (syntax error, missing export, bad id,
-  missing `setup`): the plugin is *listed* with an `error` string, but
+  missing `setup`): the plugin is _listed_ with an `error` string, but
   loads nothing — fix the folder and press **Reload**. Other plugins and
   the rest of the server are unaffected.
-- **`setup` throws**: the plugin is *listed* with an `error` string and no
+- **`setup` throws**: the plugin is _listed_ with an `error` string and no
   hooks installed, and keeps its enable toggle — turn it off, or fix the
   plugin and press **Reload** to retry activation.
 - **Any runtime hook throws** (`onBeforeGenerate`, `onDelta`,
@@ -1175,15 +1203,15 @@ arrays).
 
 The Settings UI is built on a small public API (also handy for scripting):
 
-| Method | Path | Body / Result |
-|---|---|---|
-| `GET` | `/api/plugins` | `{ plugins: [{ id, name, version, description?, enabled, error?, loaded, settingsSchema, settings, controls?, controlValues, ui, themes, globalCss }] }` |
-| `POST` | `/api/plugins/reload` | rescans the folder, returns the fresh list |
-| `PATCH` | `/api/plugins/:id` | `{ enabled: boolean }` → `{ plugin }` |
-| `GET` | `/api/plugins/:id/settings` | `{ settings }` (effective values; `null` without a schema) |
-| `PUT` | `/api/plugins/:id/settings` | `{ settings: { key: value, ... } }` — replaces stored settings, validated against the schema (unknown keys and type mismatches are 400s with per-key details) |
-| `PUT` | `/api/plugins/:id/controls` | `{ values: { <controlId>: <optionId> } }` → `{ control_values }` — merges the given choices, validated against the declared controls (unknown control/option are 400s with per-key details); returns the plugin's fresh resolved values |
-| `GET` | `/api/plugins/:id/tabs/:tabId/data?chatId=<id>` | `{ htmlTemplate, css, data }` — the tab's declared template + stylesheet, `data` being the `onPanelData` hook result (404 unknown plugin/tab; 500 on hook error) |
+| Method  | Path                                            | Body / Result                                                                                                                                                                                                                           |
+| ------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/plugins`                                  | `{ plugins: [{ id, name, version, description?, enabled, error?, loaded, settingsSchema, settings, controls?, controlValues, ui, themes, globalCss }] }`                                                                                |
+| `POST`  | `/api/plugins/reload`                           | rescans the folder, returns the fresh list                                                                                                                                                                                              |
+| `PATCH` | `/api/plugins/:id`                              | `{ enabled: boolean }` → `{ plugin }`                                                                                                                                                                                                   |
+| `GET`   | `/api/plugins/:id/settings`                     | `{ settings }` (effective values; `null` without a schema)                                                                                                                                                                              |
+| `PUT`   | `/api/plugins/:id/settings`                     | `{ settings: { key: value, ... } }` — replaces stored settings, validated against the schema (unknown keys and type mismatches are 400s with per-key details)                                                                           |
+| `PUT`   | `/api/plugins/:id/controls`                     | `{ values: { <controlId>: <optionId> } }` → `{ control_values }` — merges the given choices, validated against the declared controls (unknown control/option are 400s with per-key details); returns the plugin's fresh resolved values |
+| `GET`   | `/api/plugins/:id/tabs/:tabId/data?chatId=<id>` | `{ htmlTemplate, css, data }` — the tab's declared template + stylesheet, `data` being the `onPanelData` hook result (404 unknown plugin/tab; 500 on hook error)                                                                        |
 
 `GET /api/plugins` reports `controls` only when the plugin declares any, and
 `controlValues` is `null` when it does not (an object of resolved

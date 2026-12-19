@@ -116,7 +116,7 @@ function replaceAll(text: string, placeholder: string, value: string): string {
  * The chat's active persona name for the `{{player_name}}` placeholder
  * (chat → persona row); "User" when the chat has no persona.
  */
-function personaNameOf(repos: Repos, chatId: string): string {
+export function personaNameOf(repos: Repos, chatId: string): string {
   const chat = repos.chats.get(chatId);
   const persona = chat?.persona_id ? repos.personas.get(chat.persona_id) : null;
   return persona?.name ?? "User";
@@ -150,6 +150,35 @@ function snippetsText(rows: ReadonlyArray<Summary>): string {
     .sort((a, b) => a.seq_from - b.seq_from)
     .map((row) => row.summary)
     .join("\n\n");
+}
+
+/**
+ * Cap for `{{context_str}}` (prior-context summaries): long chats would
+ * otherwise feed every historical summary into every new chunk, growing the
+ * prompt quadratically. Keep the newest snippets that fit, chronological.
+ */
+const SUMMARY_CONTEXT_TOKEN_BUDGET = 1500;
+
+function boundedSnippets(
+  rows: ReadonlyArray<Summary>,
+  budget: number = SUMMARY_CONTEXT_TOKEN_BUDGET,
+): Summary[] {
+  const sorted = [...rows].sort((a, b) => a.seq_from - b.seq_from);
+  const kept: Summary[] = [];
+  let used = 0;
+  for (let index = sorted.length - 1; index >= 0; index--) {
+    const row = sorted[index];
+    if (!row) {
+      continue;
+    }
+    const tokens = engine.countTokens(row.summary);
+    if (kept.length > 0 && used + tokens > budget) {
+      break;
+    }
+    kept.push(row);
+    used += tokens;
+  }
+  return kept.reverse();
 }
 
 /**
@@ -254,11 +283,16 @@ async function promoteLayers(
         break;
       }
       // The target layer's existing snippets are the promotion's prior
-      // context — markers are skipped (a marker row carries nothing
-      // forward), so a marker-only target layer counts as empty and the
-      // seed path (no LLM call) starts the layer's real content.
-      const target = rows.filter(
-        (row) => row.level === level + 1 && !engine.isNoContent(row.summary),
+      // context — markers and rows already covered by a higher layer are
+      // skipped (a marker-only target layer counts as empty and the seed
+      // path starts the layer's real content).
+      const target = boundedSnippets(
+        rows.filter(
+          (row) =>
+            row.level === level + 1 &&
+            !engine.isNoContent(row.summary) &&
+            !engine.coveredBy(row, rows),
+        ),
       );
       let text: string;
       let seqTo = newest.seq_to;
@@ -345,15 +379,20 @@ export async function summarizeUncovered(
     });
     const playerName = personaNameOf(repos, chatId);
     const strip = compileStripPatterns(config.strip_patterns);
-    // {{context_str}}: the chat's level-0 snippets so far, chronological
-    // by seq_from; every chunk created below appends to it. Marker rows
-    // are skipped — a no-content chunk covered its range but carries
-    // nothing forward, and its marker text must never reach a prompt.
-    const contextParts = repos.summaries
-      .list(chatId)
-      .filter((row) => row.level === 0 && !engine.isNoContent(row.summary))
-      .sort((a, b) => a.seq_from - b.seq_from)
-      .map((row) => row.summary);
+    // {{context_str}}: the chat's uncovered level-0 snippets so far,
+    // chronological by seq_from and capped to the newest that fit the
+    // token budget; every chunk created below appends to it. Marker rows
+    // and rows already covered by a higher layer are skipped — a marker
+    // carries nothing forward, and covered rows are stale prior context.
+    const allSummaryRows = repos.summaries.list(chatId);
+    let contextRows = boundedSnippets(
+      allSummaryRows.filter(
+        (row) =>
+          row.level === 0 &&
+          !engine.isNoContent(row.summary) &&
+          !engine.coveredBy(row, allSummaryRows),
+      ),
+    );
 
     const chunks = uncoveredChunks(
       repos.messages.listActive(chatId),
@@ -370,7 +409,7 @@ export async function summarizeUncovered(
       const user = renderUserPrompt(
         config,
         playerName,
-        contextParts.join("\n\n"),
+        snippetsText(contextRows),
         rangeText(chunk, strip),
       );
       const summary = await summarize(config.system_prompt, user);
@@ -385,7 +424,7 @@ export async function summarizeUncovered(
       // Same rule in-run: a chunk answered with the marker is stored
       // (covered) but never fed back into a later chunk's prior context.
       if (!engine.isNoContent(summary)) {
-        contextParts.push(summary);
+        contextRows = boundedSnippets([...contextRows, row]);
       }
     }
 

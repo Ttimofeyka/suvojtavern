@@ -138,11 +138,13 @@ describe("seedBuiltInPreset", () => {
     expect(pov).toHaveLength(4);
     expect(pov.every((prompt) => prompt.group === undefined)).toBe(true);
 
-    // Every group ships exactly one enabled member.
+    // Every group ships at most one enabled member. NSFW mode is opt-in and
+    // ships with both alternatives off by default.
     for (const groupId of new Set(Object.values(BUILTIN_PROMPT_GROUPS).map((g) => g.id))) {
       const members = preset.prompts.filter((prompt) => prompt.group?.id === groupId);
       expect(members.length, `group "${groupId}"`).toBeGreaterThan(1);
-      expect(members.filter((prompt) => prompt.enabled).length, `group "${groupId}"`).toBe(1);
+      const enabledCount = members.filter((prompt) => prompt.enabled).length;
+      expect(enabledCount, `group "${groupId}"`).toBe(groupId === "nsfw" ? 0 : 1);
     }
 
     // Unmapped prompts stay group-less.

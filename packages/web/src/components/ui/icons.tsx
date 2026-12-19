@@ -57,6 +57,8 @@ import {
   ChevronLeft as LucideChevronLeft,
   ChevronRight as LucideChevronRight,
   ChevronUp as LucideChevronUp,
+  CircleAlert as LucideCircleAlert,
+  CircleCheck as LucideCircleCheck,
   Copy as LucideCopy,
   Crosshair as LucideCrosshair,
   Database as LucideDatabase,
@@ -143,6 +145,8 @@ export const ChevronDown = withDefaults(LucideChevronDown);
 export const ChevronLeft = withDefaults(LucideChevronLeft);
 export const ChevronRight = withDefaults(LucideChevronRight);
 export const ChevronUp = withDefaults(LucideChevronUp);
+export const CircleAlert = withDefaults(LucideCircleAlert);
+export const CircleCheck = withDefaults(LucideCircleCheck);
 export const Copy = withDefaults(LucideCopy);
 export const Crosshair = withDefaults(LucideCrosshair);
 export const Database = withDefaults(LucideDatabase);

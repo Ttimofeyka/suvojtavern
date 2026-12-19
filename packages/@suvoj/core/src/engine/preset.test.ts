@@ -157,9 +157,9 @@ describe("preset format (v2)", () => {
 
     it("uses the prompt_order sequence as the prompts array", () => {
       // The lean built-in: every ST prompt appears in prompt_order (no
-      // leftovers) — 41 rows, 21 enabled / 20 disabled.
+      // leftovers) — 41 rows, 20 enabled / 21 disabled (NSFW modes are opt-in).
       expect(converted.prompts).toHaveLength(41);
-      expect(converted.prompts.filter((prompt) => prompt.enabled)).toHaveLength(21);
+      expect(converted.prompts.filter((prompt) => prompt.enabled)).toHaveLength(20);
       expect(converted.prompts[0]?.id).toBe("main");
       const ids = converted.prompts.map((prompt) => prompt.id);
       expect(ids.indexOf("main")).toBeLessThan(ids.indexOf("worldInfoBefore"));
@@ -196,7 +196,6 @@ describe("preset format (v2)", () => {
           "chatHistory",
           "cinematic-realism",
           "hybrid-pov",
-          "realism-mode-jailbreak",
           "anti-parrot-and-anti-echo",
           "total-output-length",
           "npc-voice-dialogue-output",

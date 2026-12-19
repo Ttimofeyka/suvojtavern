@@ -143,6 +143,9 @@ export function createApp(db: Database, opts?: CreateAppOptions): Hono {
     if (err instanceof ZodError) {
       return c.json({ error: "Invalid request" }, 400);
     }
+    // Unexpected errors: log the stack/message server-side; clients keep the
+    // generic body so internals never leak.
+    console.error(`[app] unhandled error on ${c.req.method} ${c.req.path}:`, err);
     return c.json({ error: "Internal error" }, 500);
   });
 

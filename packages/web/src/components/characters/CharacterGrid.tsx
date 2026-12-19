@@ -13,6 +13,7 @@ import { exportCardUrl } from "../../lib/api-transfer";
 import { cx } from "../../lib/cx";
 import { INSTANT, scaleVariants, staggerContainer, useAppMotion } from "../../lib/motion";
 import { chatActions } from "../../stores/chat";
+import { notifyError } from "../../stores/notifications";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import {
   Drama,
@@ -134,7 +135,6 @@ function Avatar(props: { path: string | null; name: string }) {
 export default function CharacterGrid(props: GridProps) {
   const navigate = useNavigate();
   const app = useAppMotion();
-  const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<CharacterListItem | null>(null);
   const [view, setView] = useState<"grid" | "list">("list");
@@ -175,7 +175,7 @@ export default function CharacterGrid(props: GridProps) {
     setBusyId(character.id);
     deleteCharacter(character.id)
       .then(() => props.onChanged())
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Delete failed"))
+      .catch((err: unknown) => notifyError(err instanceof Error ? err.message : "Delete failed"))
       .finally(() => setBusyId(null));
   };
 
@@ -354,12 +354,6 @@ export default function CharacterGrid(props: GridProps) {
           onChange={props.onTagsChange}
         />
       </div>
-
-      {error !== null && (
-        <p className="error-banner" role="alert">
-          {error}
-        </p>
-      )}
 
       {props.loading ? (
         skeletonGrid()

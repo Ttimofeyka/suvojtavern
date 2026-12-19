@@ -43,6 +43,8 @@ interface StreamChunk {
 }
 
 const MAX_ATTEMPTS = 4;
+/** Upper bound on a server-requested retry delay (Retry-After), so a bad header cannot hang a request. */
+const MAX_RETRY_DELAY_MS = 30_000;
 /** Effort sent when a profile has no explicit `reasoning_effort` choice. */
 const DEFAULT_REASONING_EFFORT = "low";
 // Keys stripped from the sampling map before it reaches the upstream API:
@@ -240,7 +242,8 @@ export function createStreamGateway(deps: GatewayDeps) {
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        if (attempt + 1 >= MAX_ATTEMPTS || gotDelta) {
+        const aborted = signal?.aborted || (err instanceof Error && err.name === "AbortError");
+        if (aborted || attempt + 1 >= MAX_ATTEMPTS || gotDelta) {
           console.error("[gateway] chat completion failed", {
             host,
             model,
@@ -268,7 +271,11 @@ export function createStreamGateway(deps: GatewayDeps) {
           max: MAX_ATTEMPTS,
           message: `upstream ${res.status}`,
         });
-        await sleep(Math.max(500 * 2 ** attempt, retryAfterMs(res)));
+        // Release the unread error body before retrying; cap Retry-After so
+        // a hostile/garbled header cannot stall the request indefinitely.
+        await res.body?.cancel().catch(() => {});
+        const requested = Math.min(Math.max(retryAfterMs(res), 0), MAX_RETRY_DELAY_MS);
+        await sleep(Math.max(500 * 2 ** attempt, requested));
         continue;
       }
       if (!res.ok) {

@@ -37,7 +37,7 @@ const DEFAULT_PROFILE_NAME = "Default";
  * the shipped preset changes — START_PRESET.json, its prompt groups, or its
  * controls — so an existing install refreshes its row.
  */
-const BUILTIN_PRESET_VERSION = 7;
+const BUILTIN_PRESET_VERSION = 8;
 /** Settings key holding the version most recently seeded into this database. */
 const BUILTIN_PRESET_VERSION_KEY = "builtin_preset_version";
 
@@ -46,7 +46,7 @@ const BUILTIN_PRESET_VERSION_KEY = "builtin_preset_version";
  * tracker config is a settings blob, not part of the preset, so a preset
  * version bump cannot reach it — this gate drives {@link migrateTrackerDefaults}.
  */
-export const TRACKER_DEFAULTS_VERSION = 4;
+export const TRACKER_DEFAULTS_VERSION = 5;
 /** Settings key holding the tracker-defaults revision last applied. */
 export const TRACKER_DEFAULTS_VERSION_KEY = "tracker_defaults_version";
 
@@ -133,7 +133,7 @@ export const BUILTIN_PRESET_CONTROLS: engine.PresetControl[] = [
       {
         id: "hybrid",
         label: "Hybrid",
-        value: "hybrid (third-person narration, first-person internals)",
+        value: "hybrid (third-person narration, second-person user sensations)",
         prompts: ["hybrid-pov"],
       },
     ],

@@ -35,6 +35,8 @@ export default function Chats() {
   const chatId = useAtomValue(chatIdAtom);
   const chatsTotal = useAtomValue(chatsTotalAtom);
   const chatsLoaded = useAtomValue(chatsLoadedAtom);
+  // Still subscribed so the auto-show checks reflect a settled failure, but
+  // the message itself is surfaced by the global toaster.
   const error = useAtomValue(chatErrorAtom);
   const chatsPaneHidden = useAtomValue(layoutChatsPaneHiddenAtom);
   const { chatsOpen, closeChats } = useMobileChats();
@@ -139,14 +141,6 @@ export default function Chats() {
             </div>
           ) : (
             <div className="card chats-empty">
-              {/* Mirrors ChatHeader's error surface: with no chat open, the
-                  empty pane is where the store's shared error signal lands
-                  (e.g. a failed chat creation). */}
-              {error ? (
-                <p className="error-banner" role="alert">
-                  {error}
-                </p>
-              ) : null}
               <div className="empty-state">
                 <span className="empty-state-icon" aria-hidden="true">
                   <MessageCircle size={28} strokeWidth={1.5} />
@@ -169,14 +163,6 @@ export default function Chats() {
         <section className="chats-empty-screen">
           <MobileNavButton />
           <div className="card chats-empty">
-            {/* Mirrors ChatHeader's error surface: with no chat open, the
-                empty screen is where the store's shared error signal lands
-                (e.g. a failed chat-list refresh). */}
-            {error ? (
-              <p className="error-banner" role="alert">
-                {error}
-              </p>
-            ) : null}
             <div className="empty-state">
               <span className="empty-state-icon" aria-hidden="true">
                 <MessageCircle size={28} strokeWidth={1.5} />

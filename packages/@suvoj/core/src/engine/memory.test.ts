@@ -352,7 +352,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
       expect(second.summary?.text).toBe(first.summary?.text);
     });
 
-    it("degrades to keeping the newest summarize_after without a summarizeFn", async () => {
+    it("still applies stored coverage and the summary block without a summarizeFn", async () => {
       const chatId = seedChat(6, "filler text here");
       repos.summaries.create(chatId, {
         level: 0,
@@ -368,7 +368,29 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
         summaries: repos.summaries,
       });
       expect(result.history.map((message) => message.seq)).toEqual([5, 6]);
-      expect(result.summary).toBeUndefined();
+      expect(result.summary?.text).toBe("[Summary of past events: old]");
+    });
+
+    it("does not resurrect covered messages when the live window is empty", async () => {
+      const chatId = seedChat(3, "one");
+      repos.summaries.create(chatId, {
+        level: 0,
+        seq_from: 1,
+        seq_to: 3,
+        summary: "all covered",
+        tokens: 5,
+      });
+      const history = repos.messages.listActive(chatId);
+      const result = await summariesStrategy.apply(history, 1000, {
+        chatId,
+        config: { summarize_after: 10 },
+        summaries: repos.summaries,
+        summarizeFn: async () => "unused",
+      });
+      // Every position is covered (e.g. summarize_after was lowered after
+      // summaries existed): the summary block is the only representation.
+      expect(result.history).toEqual([]);
+      expect(result.summary?.text).toBe("[Summary of past events: all covered]");
     });
 
     it("returns the full history when nothing is covered yet", async () => {
