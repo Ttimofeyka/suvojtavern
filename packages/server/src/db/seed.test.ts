@@ -138,13 +138,11 @@ describe("seedBuiltInPreset", () => {
     expect(pov).toHaveLength(4);
     expect(pov.every((prompt) => prompt.group === undefined)).toBe(true);
 
-    // Every group ships at most one enabled member. NSFW mode is opt-in and
-    // ships with both alternatives off by default.
+    // Every group ships exactly one enabled member.
     for (const groupId of new Set(Object.values(BUILTIN_PROMPT_GROUPS).map((g) => g.id))) {
       const members = preset.prompts.filter((prompt) => prompt.group?.id === groupId);
       expect(members.length, `group "${groupId}"`).toBeGreaterThan(1);
-      const enabledCount = members.filter((prompt) => prompt.enabled).length;
-      expect(enabledCount, `group "${groupId}"`).toBe(groupId === "nsfw" ? 0 : 1);
+      expect(members.filter((prompt) => prompt.enabled).length, `group "${groupId}"`).toBe(1);
     }
 
     // Unmapped prompts stay group-less.
@@ -264,6 +262,43 @@ describe("seedBuiltInPreset", () => {
 
     // The shipped preset scans four messages deep for lorebook keys.
     expect(preset.settings.scan_depth).toBe(4);
+    db.close();
+  });
+
+  it("ships anti-echo name handling and the NPC psychology row", () => {
+    const db = seededDb();
+    expect(seedBuiltInPreset(db)).toBe("created");
+    const row = createRepositories(db).presets.list()[0];
+    if (!row) {
+      throw new Error("expected the seeded preset row");
+    }
+    const preset = engine.fromStoredPreset(row);
+    const byId = new Map(preset.prompts.map((prompt) => [prompt.id, prompt]));
+
+    const antiEcho = byId.get("anti-parrot-and-anti-echo");
+    expect(antiEcho?.enabled).toBe(true);
+    expect(antiEcho?.content).toContain("<anti_echo>");
+    expect(antiEcho?.content).toContain("Names are ordinary facts");
+    expect(antiEcho?.content).toContain("use it naturally later");
+    expect(antiEcho?.content).toContain("Don't default to quote-and-retort");
+    expect(antiEcho?.content).not.toContain("NPC anti-repeat rule");
+
+    const prose = byId.get("cinematic-realism")?.content ?? "";
+    expect(prose).toContain("both narration and dialogue");
+    expect(prose).toContain("name-tasting");
+
+    const identity = byId.get("identity")?.content ?? "";
+    expect(identity).toContain("Names are facts, not objects to examine");
+
+    const psychology = byId.get("npc-psychology");
+    expect(psychology).toMatchObject({ enabled: true, role: "system" });
+    expect(psychology?.content).toContain("<npc_psychology>");
+    expect(psychology?.content).toContain("Goals drive tactics");
+
+    const bolt = byId.get("bolt-chain-of-thought")?.content ?? "";
+    expect(bolt).toContain("{{#has:anti_echo}}");
+    expect(bolt).toContain("would the line still work without repeating their wording");
+    expect(bolt).toContain("{{#has:npc_psychology}}");
     db.close();
   });
 

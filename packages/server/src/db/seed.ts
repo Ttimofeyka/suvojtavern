@@ -37,7 +37,7 @@ const DEFAULT_PROFILE_NAME = "Default";
  * the shipped preset changes — START_PRESET.json, its prompt groups, or its
  * controls — so an existing install refreshes its row.
  */
-const BUILTIN_PRESET_VERSION = 8;
+const BUILTIN_PRESET_VERSION = 11;
 /** Settings key holding the version most recently seeded into this database. */
 const BUILTIN_PRESET_VERSION_KEY = "builtin_preset_version";
 
