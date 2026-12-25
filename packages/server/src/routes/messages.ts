@@ -163,10 +163,30 @@ export function messagesRoutes(deps: RouteDeps): Hono {
 
   app.post("/api/messages/:id/activate", (c) => {
     const id = c.req.param("id");
-    if (!deps.repos.messages.get(id)) {
+    const message = deps.repos.messages.get(id);
+    if (!message) {
       return c.json({ error: "message not found" }, 404);
     }
+    // Only the tail position may switch swipes, and only when it is an
+    // assistant message: changing an older turn rewrites the prompt prefix
+    // (defeating provider cache reuse) and is an easy accidental swipe.
+    const tail = deps.repos.messages.listActive(message.chat_id).at(-1);
+    if (
+      tail === undefined ||
+      tail.seq !== message.seq ||
+      tail.role !== "assistant" ||
+      message.role !== "assistant"
+    ) {
+      return c.json({ error: "Only the latest assistant message can be swiped" }, 400);
+    }
+    const wasActive = message.active;
     deps.repos.messages.setActiveVariant(id);
+    // Switching the active swipe changes the text at this position, so any
+    // summary covering it describes the old swipe and is stale. Re-activating
+    // the already-active swipe is a no-op and must not drop coverage.
+    if (!wasActive) {
+      invalidateSummaryCoverage({ repos: deps.repos }, message.chat_id, [message.seq]);
+    }
     return c.json({ ok: true });
   });
 

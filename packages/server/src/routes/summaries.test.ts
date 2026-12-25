@@ -599,6 +599,329 @@ describe("summaries import/export", () => {
   });
 });
 
+describe("summaries regenerate/expand", () => {
+  it("regenerates a level-0 row's range with the current prompt and drops derived higher rows", async () => {
+    const chatId = await seedChat(4); // first_mes + 4 → seqs 1..5
+    const target = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 2,
+      summary: "old low",
+      tokens: 1,
+    });
+    const derived = repos.summaries.create(chatId, {
+      level: 1,
+      seq_from: 1,
+      seq_to: 2,
+      summary: "old high",
+      tokens: 1,
+    });
+    const unrelated = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 4,
+      seq_to: 5,
+      summary: "unrelated",
+      tokens: 1,
+    });
+
+    const events: SummaryLifecycleEvent[] = [];
+    const off = registerSummaryHooks((event) => {
+      if (event.chatId === chatId) {
+        events.push(event);
+      }
+    });
+    try {
+      const res = await app.request(`/api/chats/${chatId}/summaries/${target.id}/regenerate`, {
+        method: "POST",
+        body: "{}",
+      });
+      expect(res.status).toBe(200);
+      const created = (await res.json()) as Summary;
+      expect(created.id).not.toBe(target.id);
+      expect(created).toMatchObject({
+        level: 0,
+        seq_from: 1,
+        seq_to: 2,
+        summary: "Summary of events.",
+      });
+      expect(created.tokens).toBe(engine.countTokens("Summary of events."));
+
+      const rows = repos.summaries.list(chatId);
+      expect(rows.map((row) => row.id).sort()).toEqual([created.id, unrelated.id].sort());
+      expect(repos.summaries.get(target.id)).toBeNull();
+      expect(repos.summaries.get(derived.id)).toBeNull();
+
+      expect(events).toHaveLength(1);
+      expect(events[0]?.created.map((row) => row.id)).toEqual([created.id]);
+      expect(events[0]?.deleted.map((row) => row.id).sort()).toEqual(
+        [target.id, derived.id].sort(),
+      );
+      expect(events[0]?.unhiddenSeqs).toEqual([]);
+
+      // The upstream call used the new default prompt and the exact range text.
+      const lastBody = bodies.at(-1) as { messages: { role: string; content: string }[] };
+      expect(lastBody.messages[0]?.content).toContain("precise narrative archivist");
+      expect(lastBody.messages[1]?.content).toContain("Aria: Hello!");
+      expect(lastBody.messages[1]?.content).toContain("Message 1");
+    } finally {
+      off();
+    }
+  });
+
+  it("regenerates a higher-level row from its child summaries and keeps the children", async () => {
+    const chatId = await seedChat(4);
+    const childA = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 2,
+      summary: "child one",
+      tokens: 2,
+    });
+    const childB = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 3,
+      seq_to: 4,
+      summary: "child two",
+      tokens: 2,
+    });
+    const target = repos.summaries.create(chatId, {
+      level: 1,
+      seq_from: 1,
+      seq_to: 4,
+      summary: "old high",
+      tokens: 2,
+    });
+    const top = repos.summaries.create(chatId, {
+      level: 2,
+      seq_from: 1,
+      seq_to: 4,
+      summary: "old top",
+      tokens: 2,
+    });
+
+    const res = await app.request(`/api/chats/${chatId}/summaries/${target.id}/regenerate`, {
+      method: "POST",
+      body: "{}",
+    });
+    expect(res.status).toBe(200);
+    const created = (await res.json()) as Summary;
+    expect(created).toMatchObject({ level: 1, seq_from: 1, seq_to: 4 });
+    expect(repos.summaries.get(target.id)).toBeNull();
+    expect(repos.summaries.get(top.id)).toBeNull();
+    expect(repos.summaries.get(childA.id)).not.toBeNull();
+    expect(repos.summaries.get(childB.id)).not.toBeNull();
+
+    const lastBody = bodies.at(-1) as { messages: { role: string; content: string }[] };
+    expect(lastBody.messages[1]?.content).toContain("child one\n\nchild two");
+  });
+
+  it("leaves the existing summary untouched when regeneration fails upstream", async () => {
+    const chatId = await seedChat(2);
+    const target = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 2,
+      summary: "keep me",
+      tokens: 2,
+    });
+    const failingFetch: typeof fetch = Object.assign(
+      async () => new Response("upstream down", { status: 500 }),
+      { preconnect: () => {} },
+    );
+    const failingApp = new Hono();
+    failingApp.route(
+      "/",
+      summariesRoutes({
+        repos,
+        gateway: createGateway({ repos, fetchImpl: failingFetch }),
+      }),
+    );
+    const res = await failingApp.request(`/api/chats/${chatId}/summaries/${target.id}/regenerate`, {
+      method: "POST",
+      body: "{}",
+    });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(repos.summaries.get(target.id)?.summary).toBe("keep me");
+  });
+
+  it("validates the target, chat, and body on regenerate", async () => {
+    const chatId = await seedChat(2);
+    const otherChatId = await seedChat(2);
+    const foreign = repos.summaries.create(otherChatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 1,
+      summary: "foreign",
+      tokens: 1,
+    });
+    expect(
+      (
+        await app.request(`/api/chats/nope/summaries/${foreign.id}/regenerate`, {
+          method: "POST",
+          body: "{}",
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await app.request(`/api/chats/${chatId}/summaries/${foreign.id}/regenerate`, {
+          method: "POST",
+          body: "{}",
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await app.request(`/api/chats/${chatId}/summaries/missing/regenerate`, {
+          method: "POST",
+          body: "{}",
+        })
+      ).status,
+    ).toBe(404);
+    const own = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 1,
+      summary: "own",
+      tokens: 1,
+    });
+    expect(
+      (
+        await app.request(`/api/chats/${chatId}/summaries/${own.id}/regenerate`, {
+          method: "POST",
+          body: "not json",
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await app.request(`/api/chats/${chatId}/summaries/${own.id}/regenerate`, {
+          method: "POST",
+          body: JSON.stringify({ preset_id: "missing-preset" }),
+        })
+      ).status,
+    ).toBe(404);
+    // Nothing was dropped by the rejected requests.
+    expect(repos.summaries.get(own.id)?.summary).toBe("own");
+  });
+
+  it("expands a row to its source: removes it and derived higher rows, unhiding positions", async () => {
+    const chatId = await seedChat(4); // seqs 1..5
+    const low = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 2,
+      summary: "low",
+      tokens: 1,
+    });
+    const high = repos.summaries.create(chatId, {
+      level: 1,
+      seq_from: 1,
+      seq_to: 2,
+      summary: "high",
+      tokens: 1,
+    });
+    const unrelated = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 4,
+      seq_to: 5,
+      summary: "unrelated",
+      tokens: 1,
+    });
+
+    const events: SummaryLifecycleEvent[] = [];
+    const off = registerSummaryHooks((event) => {
+      if (event.chatId === chatId) {
+        events.push(event);
+      }
+    });
+    try {
+      const res = await app.request(`/api/chats/${chatId}/summaries/${low.id}/expand`, {
+        method: "POST",
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        ok: boolean;
+        deleted: Summary[];
+        unhidden_seqs: number[];
+      };
+      expect(body.ok).toBe(true);
+      expect(body.deleted.map((row) => row.id).sort()).toEqual([low.id, high.id].sort());
+      expect(body.unhidden_seqs).toEqual([1, 2]);
+      expect(repos.summaries.list(chatId).map((row) => row.id)).toEqual([unrelated.id]);
+
+      expect(events).toHaveLength(1);
+      expect(events[0]?.deleted.map((row) => row.id).sort()).toEqual([low.id, high.id].sort());
+      expect(events[0]?.unhiddenSeqs).toEqual([1, 2]);
+    } finally {
+      off();
+    }
+  });
+
+  it("expanding a higher-level row leaves its lower-level children in place", async () => {
+    const chatId = await seedChat(4);
+    const lowA = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 2,
+      summary: "low A",
+      tokens: 1,
+    });
+    const lowB = repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 3,
+      seq_to: 4,
+      summary: "low B",
+      tokens: 1,
+    });
+    const high = repos.summaries.create(chatId, {
+      level: 1,
+      seq_from: 1,
+      seq_to: 4,
+      summary: "high",
+      tokens: 1,
+    });
+
+    const res = await app.request(`/api/chats/${chatId}/summaries/${high.id}/expand`, {
+      method: "POST",
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { deleted: Summary[]; unhidden_seqs: number[] };
+    expect(body.deleted.map((row) => row.id)).toEqual([high.id]);
+    // The level-0 children still cover 1–4, so nothing became uncovered.
+    expect(body.unhidden_seqs).toEqual([]);
+    expect(
+      repos.summaries
+        .list(chatId)
+        .map((row) => row.id)
+        .sort(),
+    ).toEqual([lowA.id, lowB.id].sort());
+  });
+
+  it("404s expand for an unknown chat or summary", async () => {
+    const chatId = await seedChat(2);
+    const otherChatId = await seedChat(2);
+    const foreign = repos.summaries.create(otherChatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 1,
+      summary: "foreign",
+      tokens: 1,
+    });
+    expect(
+      (await app.request("/api/chats/nope/summaries/missing/expand", { method: "POST" })).status,
+    ).toBe(404);
+    expect(
+      (await app.request(`/api/chats/${chatId}/summaries/missing/expand`, { method: "POST" }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await app.request(`/api/chats/${chatId}/summaries/${foreign.id}/expand`, { method: "POST" }))
+        .status,
+    ).toBe(404);
+  });
+});
+
 /**
  * Clear-all and single-row edit. This file's shared `app` does NOT wire the
  * message-deletion cascade, so clear-all's unhide set comes directly from

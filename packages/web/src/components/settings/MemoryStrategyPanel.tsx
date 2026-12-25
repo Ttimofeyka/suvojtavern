@@ -69,32 +69,33 @@ const SUMMARIES_DEFAULTS: SummariesConfig = {
   max_layer_depth: 3,
   strip_patterns: "",
   system_prompt:
-    "You are a precise narrative-state tracker. Condense the core plot progression, changing dynamics, character motivations, and situational context into a single, high-density line. Output only this summary line, no preamble, no commentary, no markdown.",
+    "You are a precise narrative archivist. Produce a compact, high-density record of the passage as the requested labeled sections, preserving exact quotes, names, numbers, environment details, and unresolved threads. Output only the requested sections, no preamble, no markdown fences, no commentary.",
   user_prompt: `<player_name>{{player_name}}</player_name>
 <prior_context>{{context_str}}</prior_context>
 <passage_in_question>{{story_txt}}</passage_in_question>
 
-You are a Narrative Compression Specialist. Your task is to condense the <passage_in_question> into a dense, coherent summary that seamlessly continues from <prior_context>.
+You are a narrative archivist. Produce a compact, high-density record of <passage_in_question> that continues from <prior_context>. Preserve facts; never invent. Speaker lines are formatted "Name: content".
 
-CRITICAL FILTERING RULES:
-1. IGNORE all <details> and <summary>blocks. Do not summarize technical data or hidden mechanics.
-2. IGNORE empty passages or repetitive sensory details already present in <prior_context>.
+Output EXACTLY these labeled sections (omit a section only if truly empty):
 
-SUMMARIZATION PRIORITIES (Preserve in this order):
-1. PLOT & ACTION: Key physical events, decisions made, and their immediate consequences.
-2. RELATIONSHIP SHIFTS: Any change in relationships between NPCs including love, hate, friendship and other specifics.
-3. CHARACTER STATE: Significant changes in NPC mood or revealed motivations.
-4. ATMOSPHERIC ANCHORS: 2-3 most distinctive sensory details (smell, sound, lighting) that define the scene's tone. Avoid generic descriptions.
-5. DIALOGUE ESSENCE: Paraphrase key exchanges. Preserve direct quotes ONLY if they reveal character voice or contain critical information.
+EVENTS: 2-5 sentences of what happened, in order, with names, locations, times, and concrete objects. Include decisions, who made them, why, and immediate consequences.
 
-OUTPUT GUIDELINES:
-- Write as a single, fluid paragraph (not bullet points).
-- Target length: 50-100 words for standard passages; up to 175 words for complex scenes.
-- Use specific names, locations, and time references.
-- Maintain the original narrative tone (e.g., gritty, romantic, tense).
-- If the passage contains no significant new information, output exactly: [NO SIGNIFICANT CONTENT]
+ENVIRONMENT: 1-2 sentences with the concrete scene details at the key moment: location, time/lighting, weather, sounds, smells, notable objects, and who was present. No generic mood words.
 
-Output only the summary text. No preamble, no markdown, no commentary.`,
+QUOTES: Up to 3 verbatim lines from the passage, each formatted as
+  Speaker: "exact wording"
+Copy them character-for-character. Prefer promises, threats, orders, plans, names, numbers, and emotionally decisive lines. Never paraphrase inside quotes. Omit if no line matters.
+
+RELATIONSHIPS & STATE: Relationship shifts and significant NPC mood/state changes with causes.
+
+OPEN THREADS: Unresolved promises, goals, plans, mysteries, or threats that later scenes must remember.
+
+RULES:
+- Preserve exact proper nouns, numbers, item names, titles, and dates.
+- Never invent; if unsure, omit rather than guess.
+- IGNORE <details> and <summary> blocks only if they contain out-of-character technical data.
+- If nothing new happened, output exactly: [NO SIGNIFICANT CONTENT]
+- Output only the labeled sections; no preamble, no markdown fences, no commentary.`,
   injection_template:
     "[HISTORICAL RECAP, OLDER EVENTS ONLY. This summarizes messages that happened BEFORE the live conversation. The live conversation is the current scene. Use this only for long-term continuity.]\n\n{{summary}}",
   mark_summarized: false,

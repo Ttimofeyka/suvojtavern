@@ -150,6 +150,53 @@ export class SummariesRepository {
   }
 
   /**
+   * Deletes the given summary rows of `chatId` (ids from another chat are
+   * ignored) and returns the removed rows. One transaction so the returned
+   * set is exactly what was removed.
+   */
+  deleteByIds(chatId: string, ids: readonly string[]): Summary[] {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) {
+      return [];
+    }
+    const placeholders = unique.map(() => "?").join(", ");
+    return this.db.transaction((): Summary[] => {
+      const rows = stmt<SummaryRow>(
+        this.db,
+        `SELECT * FROM summaries WHERE chat_id = ? AND id IN (${placeholders}) ORDER BY level, seq_from, rowid`,
+      )
+        .all(chatId, ...unique)
+        .map(toSummary);
+      if (rows.length > 0) {
+        stmt(this.db, `DELETE FROM summaries WHERE chat_id = ? AND id IN (${placeholders})`).run(
+          chatId,
+          ...unique,
+        );
+      }
+      return rows;
+    })();
+  }
+
+  /**
+   * Atomically deletes `ids` (chat-scoped) and inserts `input` as a new row —
+   * the per-row regenerate swap. The transaction rolls back on any failure,
+   * so a failed replacement never leaves the chat without its summary.
+   */
+  replaceByIds(
+    chatId: string,
+    ids: readonly string[],
+    input: SummaryInput,
+  ): { deleted: Summary[]; created: Summary | null } {
+    return this.db.transaction((): { deleted: Summary[]; created: Summary | null } => {
+      const deleted = this.deleteByIds(chatId, ids);
+      if (deleted.length === 0) {
+        return { deleted: [], created: null };
+      }
+      return { deleted, created: this.create(chatId, input) };
+    })();
+  }
+
+  /**
    * Deletes every summary of the chat (all levels) and returns the removed
    * rows — the wipe half of the summaries-import replace. Collect-then-
    * delete runs inside one transaction so the returned set is exactly

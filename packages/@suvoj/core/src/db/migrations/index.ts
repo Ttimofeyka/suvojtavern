@@ -16,6 +16,7 @@ import { migration010RenameZtrackerMechanism } from "./010_rename_ztracker_mecha
 import { migration011ChatTrackerEnabled } from "./011_chat_tracker_enabled";
 import { migration012DropAuth } from "./012_drop_auth";
 import { migration013ThemeAwareTrackerPresetCss } from "./013_theme_aware_tracker_preset_css";
+import { migration014MemoryPromptDefaults } from "./014_memory_prompt_defaults";
 
 /** All schema migrations, applied by id order (see runMigrations). */
 export const migrations: readonly Migration[] = [
@@ -32,4 +33,5 @@ export const migrations: readonly Migration[] = [
   migration011ChatTrackerEnabled,
   migration012DropAuth,
   migration013ThemeAwareTrackerPresetCss,
+  migration014MemoryPromptDefaults,
 ];

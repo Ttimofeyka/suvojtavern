@@ -8,9 +8,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SummaryImportInput, SummaryInfo } from "../../lib/api-generate";
 import {
   clearSummaries,
+  expandSummary,
   exportSummaries,
   importSummaries,
   listSummaries,
+  regenerateSummary,
   summarizeChat,
   updateSummary,
 } from "../../lib/api-generate";
@@ -19,10 +21,12 @@ import { chatActions, chatIdAtom, chatSummariesAtom, chatsAtom } from "../../sto
 import { appStore } from "../../stores/store";
 import { Collapsible } from "../ui/collapsible";
 import {
+  BookOpen,
   Check,
   ChevronDown,
   Download,
   Pencil,
+  RotateCcw,
   Sparkles,
   Trash2,
   TriangleAlert,
@@ -419,6 +423,67 @@ export default function SummariesPanel(props: SummariesPanelProps) {
     }
   };
 
+  /** Regenerates one row's exact range with the current prompt, replacing
+   *  the row (and any derived higher-level rows) with the fresh result. */
+  const regenerateRow = async (summaryId: string): Promise<void> => {
+    const id = chatId;
+    if (id === null || busy) {
+      return;
+    }
+    // Flips the shared summarizing flag so the top-of-chat pill covers this
+    // manual per-row regeneration too.
+    chatActions.setSummarizing(true);
+    setBusy(true);
+    setError(null);
+    try {
+      await regenerateSummary(id, summaryId);
+      await load(id);
+      if (appStore.get(chatIdAtom) === id) {
+        setEditingId((current) => (current === summaryId ? null : current));
+      }
+      void chatActions.refreshSummaries();
+    } catch (err: unknown) {
+      if (appStore.get(chatIdAtom) === id) {
+        setError(err instanceof Error ? err.message : "Failed to regenerate summary");
+      }
+    } finally {
+      chatActions.setSummarizing(false);
+      setBusy(false);
+    }
+  };
+
+  /** Expands one row to its source: removes the row (and covering higher
+   *  levels) so the covered positions show verbatim again. */
+  const expandRow = async (summary: SummaryInfo): Promise<void> => {
+    const id = chatId;
+    if (id === null || busy) {
+      return;
+    }
+    if (
+      !window.confirm(
+        `Remove this summary so messages ${summary.seq_from}–${summary.seq_to} show verbatim again?`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await expandSummary(id, summary.id);
+      await load(id);
+      if (appStore.get(chatIdAtom) === id) {
+        setEditingId((current) => (current === summary.id ? null : current));
+      }
+      void chatActions.refreshSummaries();
+    } catch (err: unknown) {
+      if (appStore.get(chatIdAtom) === id) {
+        setError(err instanceof Error ? err.message : "Failed to expand summary");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className="summaries-panel" aria-label="Chat summaries">
       <header className="summaries-head">
@@ -551,6 +616,26 @@ export default function SummariesPanel(props: SummariesPanelProps) {
                     >
                       {summary.source_tokens} → {summary.tokens} tokens
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon-mini summary-edit-btn"
+                    aria-label="Regenerate summary"
+                    data-tip="Regenerate summary"
+                    disabled={busy}
+                    onClick={() => void regenerateRow(summary.id)}
+                  >
+                    <RotateCcw size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon-mini summary-edit-btn"
+                    aria-label={`Expand summary for messages ${summary.seq_from}–${summary.seq_to} to source`}
+                    data-tip="Expand to source"
+                    disabled={busy}
+                    onClick={() => void expandRow(summary)}
+                  >
+                    <BookOpen size={13} />
                   </button>
                   {editingId !== summary.id ? (
                     <button

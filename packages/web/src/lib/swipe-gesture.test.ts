@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from "bun:test";
 import {
+  canSwipeMessage,
   resolveSwipe,
   SWIPE_OFFSET_PX,
   SWIPE_VELOCITY_PX_S,
@@ -12,6 +13,34 @@ import {
 } from "./swipe-gesture";
 
 const BOTH = { canNext: true, canPrevious: true };
+
+describe("canSwipeMessage", () => {
+  const user = { seq: 1, role: "user" };
+  const assistant = { seq: 2, role: "assistant" };
+  const laterUser = { seq: 3, role: "user" };
+  const laterAssistant = { seq: 4, role: "assistant" };
+
+  it("allows swiping only the tail assistant message", () => {
+    expect(canSwipeMessage(assistant, [user, assistant])).toBe(true);
+    expect(canSwipeMessage(laterAssistant, [user, assistant, laterUser, laterAssistant])).toBe(
+      true,
+    );
+  });
+
+  it("rejects earlier assistant messages", () => {
+    expect(canSwipeMessage(assistant, [user, assistant, laterAssistant])).toBe(false);
+    expect(canSwipeMessage(assistant, [user, assistant, laterUser])).toBe(false);
+  });
+
+  it("rejects the tail when it is a user message", () => {
+    expect(canSwipeMessage(laterUser, [assistant, laterUser])).toBe(false);
+    expect(canSwipeMessage(user, [user])).toBe(false);
+  });
+
+  it("rejects an empty group list", () => {
+    expect(canSwipeMessage(assistant, [])).toBe(false);
+  });
+});
 
 describe("resolveSwipe", () => {
   it("returns null for a drag that is both too short and too slow", () => {

@@ -182,6 +182,26 @@ export function updateSummary(
   });
 }
 
+/** Regenerates one summary row's exact range with the current prompt;
+ *  resolves with the replacement row. */
+export function regenerateSummary(
+  chatId: string,
+  summaryId: string,
+  presetId?: string,
+): Promise<SummaryInfo> {
+  return api(`/api/chats/${chatId}/summaries/${summaryId}/regenerate`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(presetId === undefined ? {} : { preset_id: presetId }),
+  });
+}
+
+/** Removes one summary row (and covering higher levels) so its positions
+ *  show verbatim again; resolves with the removed rows and re-exposed seqs. */
+export function expandSummary(chatId: string, summaryId: string): Promise<ClearSummariesResult> {
+  return api(`/api/chats/${chatId}/summaries/${summaryId}/expand`, { method: "POST" });
+}
+
 /** Exports every summary row of the chat as a versioned JSON snapshot. */
 export function exportSummaries(chatId: string): Promise<SummariesExport> {
   return api(`/api/chats/${chatId}/summaries/export`);

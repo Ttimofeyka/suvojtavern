@@ -57,7 +57,7 @@ const stagesOf = (events: Record<string, unknown>[]): string[] =>
 
 /** True when the body belongs to a summarization call (its templated prompts). */
 const isSummarizeBody = (body: Record<string, unknown>): boolean =>
-  JSON.stringify(body.messages).includes("Narrative Compression Specialist");
+  JSON.stringify(body.messages).includes("You are a narrative archivist.");
 
 /** True when the body belongs to a tracker call (its schema prompt). */
 const isTrackerBody = (body: Record<string, unknown>): boolean =>

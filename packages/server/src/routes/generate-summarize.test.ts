@@ -135,13 +135,13 @@ describe("POST /api/chats/:id/generate (post-response summarization)", () => {
     // index — the completion order is not part of the contract.
     expect(bodies).toHaveLength(3);
     const summarizeBody = bodies.find((body) =>
-      JSON.stringify(body.messages).includes("precise narrative-state tracker"),
+      JSON.stringify(body.messages).includes("precise narrative archivist"),
     );
     const summarizeMessages =
       (summarizeBody?.messages as { role: string; content: string }[]) ?? [];
     expect(summarizeMessages).toHaveLength(2);
     expect(summarizeMessages[0]?.role).toBe("system");
-    expect(summarizeMessages[0]?.content).toContain("precise narrative-state tracker");
+    expect(summarizeMessages[0]?.content).toContain("precise narrative archivist");
     expect(summarizeMessages[1]?.role).toBe("user");
     // No persona on the chat → {{player_name}} falls back to "User"; no
     // level-0 summaries yet → empty prior context; the chunk's stripped

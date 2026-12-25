@@ -170,6 +170,7 @@ describe("migration 003 (presets v2)", () => {
       "chat_tracker_enabled",
       "drop_auth",
       "theme_aware_tracker_preset_css",
+      "memory_prompt_defaults",
     ]);
 
     // Corrupt rows are untouched (sampling/prompts kept verbatim).

@@ -93,6 +93,24 @@ async function setup(): Promise<Setup> {
 }
 
 describe("POST /api/chats/:id/generate (regenerate)", () => {
+  it("drops summaries covering the replaced position", async () => {
+    const { app, repos, chatId } = await setup();
+    repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 1,
+      summary: "old greeting summary",
+      tokens: 1,
+    });
+    const res = await app.request(
+      `/api/chats/${chatId}/generate`,
+      jsonInit("POST", { regenerate: true }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(repos.summaries.list(chatId)).toEqual([]);
+  });
+
   it("adds the regenerated reply as a new active swipe of the greeting group", async () => {
     const { app, repos, chatId, greetingId: rootId } = await setup();
 

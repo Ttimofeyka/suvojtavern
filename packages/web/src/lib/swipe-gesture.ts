@@ -58,6 +58,21 @@ export function swipeFromTouch(
 }
 
 /**
+ * Whether a message position may be swiped: only the chat's LAST position is
+ * eligible, and only when that position is an assistant message. Earlier
+ * positions keep their stored variants but cannot be switched — changing an
+ * old turn rewrites the prompt prefix (breaking provider cache reuse) and is
+ * an easy accidental gesture.
+ */
+export function canSwipeMessage(
+  group: { seq: number; role: string },
+  groups: ReadonlyArray<{ seq: number; role: string }>,
+): boolean {
+  const tail = groups[groups.length - 1];
+  return tail !== undefined && tail.seq === group.seq && group.role === "assistant";
+}
+
+/**
  * Resolve a horizontal drag into a swipe change, or null when the drag was not
  * a swipe (too short and too slow) or the direction is unavailable.
  *

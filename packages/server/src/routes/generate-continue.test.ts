@@ -69,6 +69,30 @@ async function setup(): Promise<{
 }
 
 describe("POST /api/chats/:id/generate (continue)", () => {
+  it("drops summaries covering the continued position", async () => {
+    const { app, repos, characterId } = await setup();
+    const chatRes = await app.request(
+      "/api/chats",
+      jsonInit("POST", { character_id: characterId }),
+    );
+    expect(chatRes.status).toBe(201);
+    const { chat } = (await chatRes.json()) as { chat: { id: string } };
+    repos.summaries.create(chat.id, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 1,
+      summary: "old greeting summary",
+      tokens: 1,
+    });
+    const res = await app.request(
+      `/api/chats/${chat.id}/generate`,
+      jsonInit("POST", { continue: true }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(repos.summaries.list(chat.id)).toEqual([]);
+  });
+
   it("appends the generated text to the last assistant message in place", async () => {
     const { app, repos, characterId } = await setup();
     const chatRes = await app.request(

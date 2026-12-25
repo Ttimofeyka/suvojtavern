@@ -131,7 +131,7 @@ describe("migration 013 (theme-aware tracker preset css)", () => {
     setSetting(db, "tracker_config", JSON.stringify(legacyConfig()));
 
     const applied = runMigrations(db, migrations);
-    expect(applied).toEqual(["theme_aware_tracker_preset_css"]);
+    expect(applied).toEqual(["theme_aware_tracker_preset_css", "memory_prompt_defaults"]);
 
     const css = storedConfig(db).schema_presets.default?.css ?? "";
     expect(css).toBe(DEFAULT_TRACKER_CSS);

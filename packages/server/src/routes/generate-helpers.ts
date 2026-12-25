@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { engine } from "@suvoj/core";
+import { engine, invalidateSummaryCoverage } from "@suvoj/core";
 import type { Endpoint } from "../gateway";
 import type { Gateway, Repos } from "../routes-deps";
 
@@ -268,6 +268,9 @@ export function persistAssistantMessage(
       // happen; the check keeps the function total and lets a surprise fall
       // back to the append path instead of throwing.
       if (merged) {
+        // The continued text changes this position's content, so any summary
+        // covering it is stale (same rule as a manual message edit).
+        invalidateSummaryCoverage({ repos }, chatId, [merged.seq]);
         return { id: merged.id, content: merged.content };
       }
     }
@@ -286,6 +289,9 @@ export function persistAssistantMessage(
         },
       );
       const active = repos.messages.setActiveVariant(variant.id);
+      // The new swipe replaced the active text at this position, so any
+      // summary covering it is stale (same rule as a manual message edit).
+      invalidateSummaryCoverage({ repos }, chatId, [active.seq]);
       return { id: active.id, content: active.content };
     }
   }

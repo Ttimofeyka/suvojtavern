@@ -331,6 +331,109 @@ async function promoteLayers(
 }
 
 /**
+ * Regenerates one stored summary row's exact range with the current config
+ * and prompt. Level-0 rows re-summarize their raw active messages; higher
+ * levels re-summarize the child summaries inside their range (falling back
+ * to raw messages when none survive). `{{context_str}}` is the uncovered
+ * prior snippets of the same level before the target range. The target row
+ * plus any higher-level row intersecting its range (a derived summary that
+ * would otherwise keep covering the replacement) are replaced atomically
+ * only after the new text is generated, so a gateway failure leaves the
+ * chat's summaries untouched. Returns null when the row does not belong to
+ * this chat or the range has no source text.
+ */
+export async function regenerateSummary(
+  repos: Repos,
+  gateway: Gateway,
+  chatId: string,
+  summaryId: string,
+  config: SummariesConfig,
+  opts?: { profile?: Profile | null; endpoint?: Endpoint; signal?: AbortSignal },
+): Promise<{ created: Summary; deleted: Summary[] } | null> {
+  const target = repos.summaries.get(summaryId);
+  if (!target || target.chat_id !== chatId) {
+    return null;
+  }
+  const rows = repos.summaries.list(chatId);
+  const messages = repos.messages.listActive(chatId);
+  const strip = compileStripPatterns(config.strip_patterns);
+
+  let storyTxt: string;
+  if (target.level === 0) {
+    const source = messages.filter(
+      (message) => message.seq >= target.seq_from && message.seq <= target.seq_to,
+    );
+    storyTxt = rangeText(source, strip);
+  } else {
+    const children = rows
+      .filter(
+        (row) =>
+          row.level === target.level - 1 &&
+          row.seq_from >= target.seq_from &&
+          row.seq_to <= target.seq_to &&
+          !engine.isNoContent(row.summary),
+      )
+      .sort((a, b) => a.seq_from - b.seq_from);
+    storyTxt =
+      children.length > 0
+        ? snippetsText(children)
+        : rangeText(
+            messages.filter(
+              (message) => message.seq >= target.seq_from && message.seq <= target.seq_to,
+            ),
+            strip,
+          );
+  }
+  if (storyTxt.trim() === "") {
+    return null;
+  }
+
+  const contextRows = boundedSnippets(
+    rows.filter(
+      (row) =>
+        row.level === target.level &&
+        row.id !== target.id &&
+        row.seq_to < target.seq_from &&
+        !engine.isNoContent(row.summary) &&
+        !engine.coveredBy(row, rows),
+    ),
+  );
+  const summarize = makeSummarizer(gateway, {
+    profile: opts?.profile,
+    signal: opts?.signal,
+    endpoint: opts?.endpoint,
+  });
+  const user = renderUserPrompt(
+    config,
+    personaNameOf(repos, chatId),
+    snippetsText(contextRows),
+    storyTxt,
+  );
+  const summary = await summarize(config.system_prompt, user);
+
+  const doomed = rows.filter(
+    (row) =>
+      row.id === target.id ||
+      (row.level > target.level && row.seq_from <= target.seq_to && row.seq_to >= target.seq_from),
+  );
+  const replaced = repos.summaries.replaceByIds(
+    chatId,
+    doomed.map((row) => row.id),
+    {
+      level: target.level,
+      seq_from: target.seq_from,
+      seq_to: target.seq_to,
+      summary,
+      tokens: engine.countTokens(summary),
+    },
+  );
+  if (!replaced.created) {
+    return null;
+  }
+  return { created: replaced.created, deleted: replaced.deleted };
+}
+
+/**
  * Summarizes uncovered ranges of the chat through the gateway and stores
  * level-0 summary rows, then promotes overflowing layers. Chunks run
  * oldest-first; each prompt is the config's `system_prompt` plus its

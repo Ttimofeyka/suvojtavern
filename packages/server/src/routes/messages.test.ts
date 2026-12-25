@@ -190,6 +190,49 @@ describe("PATCH /api/messages/:id", () => {
 });
 
 describe("POST /api/messages/:id/activate", () => {
+  it("rejects swiping earlier messages and a user-message tail", async () => {
+    const { rootId, altId } = await greetingIds();
+    const userMsg = await postMessage({ role: "user", content: "next turn" }); // seq 2
+    // The greeting at seq 1 is no longer the tail: its alternate swipe is off-limits.
+    expect((await app.request(`/api/messages/${altId}/activate`, { method: "POST" })).status).toBe(
+      400,
+    );
+    const [first] = await groups();
+    expect(first?.active_id).toBe(rootId);
+    // Even a user message at the tail with siblings cannot be swiped.
+    const altUser = repos.messages.addVariant(chatId, userMsg.id, "alternate user text", "user");
+    expect(
+      (await app.request(`/api/messages/${altUser.id}/activate`, { method: "POST" })).status,
+    ).toBe(400);
+    expect(repos.messages.get(userMsg.id)?.active).toBe(true);
+    // An earlier assistant message stays off-limits even when the tail is assistant.
+    await postMessage({ role: "assistant", content: "reply" }); // seq 3
+    expect((await app.request(`/api/messages/${altId}/activate`, { method: "POST" })).status).toBe(
+      400,
+    );
+  });
+
+  it("drops summaries covering the position when the active swipe changes", async () => {
+    const { rootId, altId } = await greetingIds();
+    repos.summaries.create(chatId, {
+      level: 0,
+      seq_from: 1,
+      seq_to: 2,
+      summary: "old swipe summary",
+      tokens: null,
+    });
+    // Re-activating the current swipe is a no-op: coverage stays.
+    expect((await app.request(`/api/messages/${rootId}/activate`, { method: "POST" })).status).toBe(
+      200,
+    );
+    expect(repos.summaries.list(chatId).map((row) => row.summary)).toEqual(["old swipe summary"]);
+    // Switching to the alternate swipe changes seq 1's text → summary stale.
+    expect((await app.request(`/api/messages/${altId}/activate`, { method: "POST" })).status).toBe(
+      200,
+    );
+    expect(repos.summaries.list(chatId)).toEqual([]);
+  });
+
   it("flips the active swipe within the group", async () => {
     const { rootId, altId } = await greetingIds();
     const res = await app.request(`/api/messages/${altId}/activate`, { method: "POST" });

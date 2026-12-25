@@ -68,6 +68,7 @@ describe("migration 010 (rename ztracker mechanism)", () => {
       "chat_tracker_enabled",
       "drop_auth",
       "theme_aware_tracker_preset_css",
+      "memory_prompt_defaults",
     ]);
 
     const stored = settingValue(db, "tracker_config");

@@ -15,7 +15,7 @@ import { GatewayError, gatewayStatus, resolveEndpoint } from "../gateway";
 import { resolveSummarizerProfile } from "../profiles";
 import type { RouteDeps } from "../routes-deps";
 import { badRequest, parseJsonBody } from "../routes-deps";
-import { summariesConfigFor, summarizeUncovered } from "./generate-summaries";
+import { regenerateSummary, summariesConfigFor, summarizeUncovered } from "./generate-summaries";
 
 const summarizeBodySchema = z.object({
   preset_id: z.string().optional(),
@@ -66,6 +66,45 @@ function withSourceTokens(
       source_tokens: source,
     };
   });
+}
+
+/**
+ * The rows invalidated together with `target` when regenerating or expanding
+ * it: the row itself plus every higher-level row whose range intersects the
+ * target's range — a derived summary that would otherwise keep covering the
+ * replacement (or the re-exposed range).
+ */
+function affectedSummaryRows(rows: readonly Summary[], target: Summary): Summary[] {
+  return rows.filter(
+    (row) =>
+      row.id === target.id ||
+      (row.level > target.level && row.seq_from <= target.seq_to && row.seq_to >= target.seq_from),
+  );
+}
+
+/**
+ * Positions that returned to the live window after `deleted` rows were
+ * removed: every active position inside a deleted row's range that no
+ * surviving summary still covers.
+ */
+function unhiddenSeqsFor(
+  repos: RouteDeps["repos"],
+  chatId: string,
+  deleted: readonly Summary[],
+): number[] {
+  if (deleted.length === 0) {
+    return [];
+  }
+  const survivors = repos.summaries.list(chatId);
+  const unhidden = new Set<number>();
+  for (const row of deleted) {
+    for (const seq of repos.messages.listSeqsBetween(chatId, row.seq_from, row.seq_to)) {
+      if (!engine.coveredByAny(survivors, seq)) {
+        unhidden.add(seq);
+      }
+    }
+  }
+  return [...unhidden].sort((a, b) => a - b);
 }
 
 /**
@@ -199,6 +238,99 @@ export function summariesRoutes(deps: RouteDeps): Hono {
     return c.json(
       withSourceTokens(deps.repos, chatId, updated === null ? [] : [updated])[0] ?? null,
     );
+  });
+
+  /**
+   * Per-row regenerate: deletes the row (plus higher-level rows intersecting
+   * its range) and re-summarizes its exact range with the current config and
+   * prompt. Generation happens BEFORE the swap, so a gateway failure leaves
+   * the existing summary untouched. Body is optional (`{ preset_id? }`), like
+   * POST /summarize. Emits one lifecycle event carrying the created row, the
+   * removed rows, and any positions that became uncovered.
+   */
+  app.post("/api/chats/:id/summaries/:summaryId/regenerate", async (c) => {
+    const chatId = c.req.param("id");
+    if (!deps.repos.chats.get(chatId)) {
+      return c.json({ error: "Chat not found" }, 404);
+    }
+    const target = deps.repos.summaries.get(c.req.param("summaryId"));
+    if (!target || target.chat_id !== chatId) {
+      return c.json({ error: "Summary not found" }, 404);
+    }
+    let raw: unknown = {};
+    const text = await c.req.text().catch(() => "");
+    if (text.trim() !== "") {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        return c.json(badRequest("Invalid JSON body"), 400);
+      }
+    }
+    const body = parseJsonBody(summarizeBodySchema, raw);
+    if (!body.ok) {
+      return c.json(body.error, 400);
+    }
+    if (body.value.preset_id !== undefined && !deps.repos.presets.get(body.value.preset_id)) {
+      return c.json({ error: "Preset not found" }, 404);
+    }
+    try {
+      const config = summariesConfigFor(deps.repos, body.value.preset_id);
+      const profile = resolveSummarizerProfile(deps.repos, config.profile_id);
+      const endpoint = profile ? await resolveEndpoint(deps.repos, profile) : undefined;
+      const result = await regenerateSummary(deps.repos, deps.gateway, chatId, target.id, config, {
+        profile,
+        endpoint,
+        signal: c.req.raw.signal,
+      });
+      if (!result) {
+        return c.json({ error: "Summary has no source content to regenerate" }, 400);
+      }
+      const unhiddenSeqs = unhiddenSeqsFor(deps.repos, chatId, result.deleted);
+      summaryEvents.emit({
+        chatId,
+        created: [result.created],
+        deleted: result.deleted,
+        unhiddenSeqs,
+      });
+      const [created] = withSourceTokens(deps.repos, chatId, [result.created]);
+      return c.json(created ?? result.created);
+    } catch (err) {
+      if (err instanceof GatewayError) {
+        return c.json({ error: err.message }, gatewayStatus(err));
+      }
+      return c.json(
+        { error: err instanceof Error ? err.message : "Summary regeneration failed" },
+        500,
+      );
+    }
+  });
+
+  /**
+   * Expand one summary to its source: removes the row (plus higher-level rows
+   * intersecting its range) so its positions stop being hidden — raw messages
+   * for a level-0 row, or the surviving lower-level summaries for a
+   * higher-level row. Emits one lifecycle event carrying the removed rows and
+   * the positions that actually became uncovered.
+   */
+  app.post("/api/chats/:id/summaries/:summaryId/expand", (c) => {
+    const chatId = c.req.param("id");
+    if (!deps.repos.chats.get(chatId)) {
+      return c.json({ error: "Chat not found" }, 404);
+    }
+    const target = deps.repos.summaries.get(c.req.param("summaryId"));
+    if (!target || target.chat_id !== chatId) {
+      return c.json({ error: "Summary not found" }, 404);
+    }
+    const rows = deps.repos.summaries.list(chatId);
+    const deleted = deps.repos.summaries.deleteByIds(
+      chatId,
+      affectedSummaryRows(rows, target).map((row) => row.id),
+    );
+    const unhiddenSeqs = unhiddenSeqsFor(deps.repos, chatId, deleted);
+    if (deleted.length > 0) {
+      summaryEvents.emit({ chatId, created: [], deleted, unhiddenSeqs });
+    }
+    return c.json({ ok: true, deleted, unhidden_seqs: unhiddenSeqs });
   });
 
   app.post("/api/chats/:id/summarize", async (c) => {

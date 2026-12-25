@@ -28,6 +28,7 @@ import { mergeContinue } from "../../lib/continue-text";
 import { cx } from "../../lib/cx";
 import { INSTANT, type MotionVariants, useAppMotion } from "../../lib/motion";
 import {
+  canSwipeMessage,
   resolveSwipe,
   type SwipeDirection,
   swipeFromTouch,
@@ -315,20 +316,24 @@ function MessageBubbleInner({ group, isLastAssistant, enter, onLiveGrow }: Messa
   // second commit mid-slide would fight the first over `swipeX`.
   const swipingRef = useRef(false);
 
+  /** Swiping is allowed ONLY on the chat's tail position, and only when that
+   *  tail is an assistant message: earlier positions keep their variants but
+   *  cannot be switched (stable prompt prefix / cache, no accidental swipes). */
+  const canSwipeGroup = useMemo(() => canSwipeMessage(group, groups), [group, groups]);
+
   /** True while the right chevron sits on the group's last swipe. */
   const atLastVariant = activeIndex >= group.variants.length - 1;
 
   /** What a committed swipe does — the single source of truth for the
-   *  chevrons and the gesture. The last assistant group's last swipe
+   *  chevrons and the gesture. The tail assistant group's last swipe
    *  GENERATES a fresh one instead of switching, and only while idle
-   *  (mirrors the old nextVariant). */
+   *  (mirrors the old nextVariant). Non-tail and user messages never swipe. */
   const swipeAction = (direction: SwipeDirection): "switch" | "generate" | null => {
+    if (!canSwipeGroup) {
+      return null;
+    }
     if (direction === "next") {
-      const canNext = isLastAssistant || group.variants.length > 1;
-      if (!canNext) {
-        return null;
-      }
-      if (isLastAssistant && atLastVariant) {
+      if (atLastVariant) {
         return !streaming ? "generate" : null;
       }
       return "switch";
@@ -392,9 +397,9 @@ function MessageBubbleInner({ group, isLastAssistant, enter, onLiveGrow }: Messa
 
   /** The right chevron's label follows what a click would do: "Next swipe"
    *  while it can still advance, "Generate a new swipe" once it would run
-   *  off the end of the last assistant group — always the case there for a
+   *  off the end of the tail assistant group — always the case there for a
    *  single-variant group, whose row shows only this chevron. */
-  const nextTip = isLastAssistant && atLastVariant ? "Generate a new swipe" : "Next swipe";
+  const nextTip = canSwipeGroup && atLastVariant ? "Generate a new swipe" : "Next swipe";
 
   // --- Inline edit ------------------------------------------------------------
   // The SillyTavern-style correction loop: one click swaps the rendered
@@ -521,11 +526,9 @@ function MessageBubbleInner({ group, isLastAssistant, enter, onLiveGrow }: Messa
 
   // --- Touch swipe gestures --------------------------------------------------
   // SillyTavern's swipe-by-touch, restricted to phone widths and gated exactly
-  // like the swipe arrows. The right chevron's condition is the model: the
-  // LAST assistant group can advance even with a single variant, because its
-  // right chevron generates a fresh swipe, so that group is swipable too.
-  const canSwipeNext = isLastAssistant || group.variants.length > 1;
-  const canSwipePrevious = group.variants.length > 1;
+  // like the swipe arrows: only the tail assistant group is swipable.
+  const canSwipeNext = canSwipeGroup;
+  const canSwipePrevious = canSwipeGroup && group.variants.length > 1;
   const swipeEnabled =
     swipeGestures && isMobile && !liveActive && !editing && (canSwipeNext || canSwipePrevious);
 
@@ -883,10 +886,11 @@ function MessageBubbleInner({ group, isLastAssistant, enter, onLiveGrow }: Messa
           onKeyDown={onToolbarKeyDown}
         >
           {/* The swipe row: chevrons plus counter whenever there is anything
-              to switch — and on the LAST assistant group also with a single
+              to switch — and on the TAIL assistant group also with a single
               variant, where it degenerates to one right chevron that
-              generates the second swipe. */}
-          {(group.variants.length > 1 || isLastAssistant) && (
+              generates the second swipe. Earlier positions and a user tail
+              never show swipe controls. */}
+          {canSwipeGroup && (
             <span className="swipe-arrows">
               {group.variants.length > 1 && (
                 <>
