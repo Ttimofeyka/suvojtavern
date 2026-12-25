@@ -20,7 +20,10 @@ import type { MemoryResult, MemoryStrategy } from "./index";
  * scene; the tracker state block stays at the tail. A rewrite on a chunk
  * boundary invalidates the live conversation after it, never the cached canon
  * prefix ahead of it.
- * Each snippet renders through the `injection_template`; when level-0
+ * The joined snippet text renders through the `injection_template` once per
+ * block (not once per snippet) — the historical-recap header is boilerplate
+ * paid for every turn, so repeating it for each snippet would waste hundreds
+ * of tokens in long chats. When level-0
  * summaries themselves grow too numerous (`max_snippets_per_layer`), the
  * server's promotion pass merges the oldest `snippets_per_promotion` of
  * them into a level-1 snippet (and so on, never beyond `max_layer_depth`).
@@ -93,7 +96,7 @@ export const summariesConfigSchema = z.object({
   system_prompt: z
     .string()
     .default(
-      "You are a precise narrative archivist. Produce a compact, high-density record of the passage as the requested labeled sections, preserving exact quotes, names, numbers, environment details, and unresolved threads. Output only the requested sections, no preamble, no markdown fences, no commentary.",
+      "You are a precise narrative archivist. Produce a compact, high-density record of the passage as the requested labeled sections, preserving exact quotes, names, numbers, environment details, and unresolved threads. Respect each section's word budget and the total budget: compress by selection, never exceed them. Output only the requested sections, no preamble, no markdown fences, no commentary.",
     ),
   /**
    * User prompt template of the summarizer model. Placeholders (all
@@ -108,31 +111,39 @@ export const summariesConfigSchema = z.object({
 
 You are a narrative archivist. Produce a compact, high-density record of <passage_in_question> that continues from <prior_context>. Preserve facts; never invent. Speaker lines are formatted "Name: content".
 
-Output EXACTLY these labeled sections (omit a section only if truly empty):
+Output EXACTLY these labeled sections (omit a section only if truly empty). Respect the word budget for each section and the TOTAL budget of 280 words:
 
-EVENTS: 2-5 sentences of what happened, in order, with names, locations, times, and concrete objects. Include decisions, who made them, why, and immediate consequences.
+EVENTS (<=100 words): state-changing beats in order - decisions, revelations, consequences. No atmospheric retelling.
 
-ENVIRONMENT: 1-2 sentences with the concrete scene details at the key moment: location, time/lighting, weather, sounds, smells, notable objects, and who was present. No generic mood words.
+ENVIRONMENT (<=30 words): only decision-relevant details (location, time/lighting, exits, key objects, present people). Omit if unchanged from <prior_context>.
 
-QUOTES: Up to 3 verbatim lines from the passage, each formatted as
-  Speaker: "exact wording"
-Copy them character-for-character. Prefer promises, threats, orders, plans, names, numbers, and emotionally decisive lines. Never paraphrase inside quotes. Omit if no line matters.
+QUOTES (<=50 words total): 1-3 short verbatim spoken lines that matter later (promises, threats, orders, plans, names, numbers). Name the speaker for every quote (e.g., "Speaker: exact wording"). Copy them character-for-character; never paraphrase inside quotes; no long speeches; no narration.
 
-RELATIONSHIPS & STATE: Relationship shifts and significant NPC mood/state changes with causes.
+RELATIONSHIPS & STATE (<=40 words): only new shifts and their causes.
 
-OPEN THREADS: Unresolved promises, goals, plans, mysteries, or threats that later scenes must remember.
+OPEN THREADS (<=35 words): only NEW, CHANGED, or RESOLVED threads since <prior_context>. Do not repeat unchanged threads.
+
+DEDUPLICATION:
+- Write each fact once, in its most specific section.
+- QUOTES holds the exact line; EVENTS may refer to the fact without re-quoting it.
+- RELATIONSHIPS & STATE states only the delta, not a retelling of events.
+- ENVIRONMENT describes only what affects the next decision/action.
+- OPEN THREADS lists only unresolved items not already closed.
 
 RULES:
 - Preserve exact proper nouns, numbers, item names, titles, and dates.
 - Never invent; if unsure, omit rather than guess.
 - IGNORE <details> and <summary> blocks only if they contain out-of-character technical data.
 - If nothing new happened, output exactly: [NO SIGNIFICANT CONTENT]
+- TOTAL budget is a hard cap of 280 words. If over, remove detail - never remove exact quotes, proper nouns, numbers, or decisions.
 - Output only the labeled sections; no preamble, no markdown fences, no commentary.`,
   ),
   /**
-   * Wraps EACH summary snippet at prompt-injection time: every literal
-   * `{{summary}}` occurrence is replaced by the snippet's text; a template
-   * without the placeholder falls back to template + "\n" + text.
+   * Wraps the combined summary block at prompt-injection time: every literal
+   * `{{summary}}` occurrence is replaced by all visible snippets joined
+   * chronologically; a template without the placeholder falls back to
+   * template + "\n" + text. Applied once per block so the header boilerplate
+   * is not repeated for every snippet.
    */
   injection_template: z
     .string()
@@ -184,10 +195,11 @@ function maxLevel(rows: ReadonlyArray<Summary>): number {
 }
 
 /**
- * Wraps `summary` with the `injection_template`: every literal
- * `{{summary}}` occurrence is replaced (split/join, never a regex replace —
- * a summary may contain `$` patterns a regex would otherwise interpret). A
- * template without the placeholder falls back to template + "\n" + text.
+ * Wraps the joined summary `text` with the `injection_template`: every
+ * literal `{{summary}}` occurrence is replaced (split/join, never a regex
+ * replace — summaries may contain `$` patterns a regex would otherwise
+ * interpret). A template without the placeholder falls back to template +
+ * "\n" + text.
  */
 function inject(summary: string, template: string): string {
   if (!template.includes("{{summary}}")) {
@@ -198,14 +210,15 @@ function inject(summary: string, template: string): string {
 
 /**
  * Builds the hierarchical summary text: rows covered by a higher level are
- * skipped, the rest render chronologically (wider/older ranges first),
- * each wrapped by the `injection_template`. The rows are taken as-is —
- * under coverage semantics every stored row covers only hidden positions
- * (the deletion cascade guarantees any row intersecting a deleted position
- * dies), so no frontier-style filter applies. Rows holding the no-content
- * marker stay in the coverage chain (they still cover their range) but
- * inject nothing — when no visible rows exist the text is "". The returned
- * `included` rows (markers among them) span the summary block's seq range.
+ * skipped, the rest render chronologically (wider/older ranges first), and
+ * the combined text is wrapped by the `injection_template` once. The rows
+ * are taken as-is — under coverage semantics every stored row covers only
+ * hidden positions (the deletion cascade guarantees any row intersecting a
+ * deleted position dies), so no frontier-style filter applies. Rows holding
+ * the no-content marker stay in the coverage chain (they still cover their
+ * range) but inject nothing — when no visible rows exist the text is "". The
+ * returned `included` rows (markers among them) span the summary block's seq
+ * range.
  */
 function buildSummaryText(
   rows: ReadonlyArray<Summary>,
@@ -220,10 +233,11 @@ function buildSummaryText(
     }
   }
   included.sort((a, b) => a.seq_from - b.seq_from || b.level - a.level);
-  const text = included
-    .filter((row) => !isNoContent(row.summary))
-    .map((row) => inject(row.summary, injectionTemplate))
-    .join("\n\n");
+  const visible = included.filter((row) => !isNoContent(row.summary));
+  const text =
+    visible.length === 0
+      ? ""
+      : inject(visible.map((row) => row.summary).join("\n\n"), injectionTemplate);
   return { text, tokens: text === "" ? 0 : countTokens(text) + MESSAGE_OVERHEAD_TOKENS, included };
 }
 

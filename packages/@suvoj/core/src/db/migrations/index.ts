@@ -17,6 +17,11 @@ import { migration011ChatTrackerEnabled } from "./011_chat_tracker_enabled";
 import { migration012DropAuth } from "./012_drop_auth";
 import { migration013ThemeAwareTrackerPresetCss } from "./013_theme_aware_tracker_preset_css";
 import { migration014MemoryPromptDefaults } from "./014_memory_prompt_defaults";
+import { migration015BudgetedSummaryPrompts } from "./015_budgeted_summary_prompts";
+import { migration016SummaryBudget200 } from "./016_summary_budget_200";
+import { migration017SummaryBudget220 } from "./017_summary_budget_220";
+import { migration018SummaryBudget260 } from "./018_summary_budget_260";
+import { migration019SummaryBudget280 } from "./019_summary_budget_280";
 
 /** All schema migrations, applied by id order (see runMigrations). */
 export const migrations: readonly Migration[] = [
@@ -34,4 +39,9 @@ export const migrations: readonly Migration[] = [
   migration012DropAuth,
   migration013ThemeAwareTrackerPresetCss,
   migration014MemoryPromptDefaults,
+  migration015BudgetedSummaryPrompts,
+  migration016SummaryBudget200,
+  migration017SummaryBudget220,
+  migration018SummaryBudget260,
+  migration019SummaryBudget280,
 ];

@@ -171,6 +171,11 @@ describe("migration 003 (presets v2)", () => {
       "drop_auth",
       "theme_aware_tracker_preset_css",
       "memory_prompt_defaults",
+      "budgeted_summary_prompts",
+      "summary_budget_200",
+      "summary_budget_220",
+      "summary_budget_260",
+      "summary_budget_280",
     ]);
 
     // Corrupt rows are untouched (sampling/prompts kept verbatim).

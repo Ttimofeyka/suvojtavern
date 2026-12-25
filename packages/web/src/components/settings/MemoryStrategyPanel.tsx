@@ -69,32 +69,38 @@ const SUMMARIES_DEFAULTS: SummariesConfig = {
   max_layer_depth: 3,
   strip_patterns: "",
   system_prompt:
-    "You are a precise narrative archivist. Produce a compact, high-density record of the passage as the requested labeled sections, preserving exact quotes, names, numbers, environment details, and unresolved threads. Output only the requested sections, no preamble, no markdown fences, no commentary.",
+    "You are a precise narrative archivist. Produce a compact, high-density record of the passage as the requested labeled sections, preserving exact quotes, names, numbers, environment details, and unresolved threads. Respect each section's word budget and the total budget: compress by selection, never exceed them. Output only the requested sections, no preamble, no markdown fences, no commentary.",
   user_prompt: `<player_name>{{player_name}}</player_name>
 <prior_context>{{context_str}}</prior_context>
 <passage_in_question>{{story_txt}}</passage_in_question>
 
 You are a narrative archivist. Produce a compact, high-density record of <passage_in_question> that continues from <prior_context>. Preserve facts; never invent. Speaker lines are formatted "Name: content".
 
-Output EXACTLY these labeled sections (omit a section only if truly empty):
+Output EXACTLY these labeled sections (omit a section only if truly empty). Respect the word budget for each section and the TOTAL budget of 280 words:
 
-EVENTS: 2-5 sentences of what happened, in order, with names, locations, times, and concrete objects. Include decisions, who made them, why, and immediate consequences.
+EVENTS (<=100 words): state-changing beats in order - decisions, revelations, consequences. No atmospheric retelling.
 
-ENVIRONMENT: 1-2 sentences with the concrete scene details at the key moment: location, time/lighting, weather, sounds, smells, notable objects, and who was present. No generic mood words.
+ENVIRONMENT (<=30 words): only decision-relevant details (location, time/lighting, exits, key objects, present people). Omit if unchanged from <prior_context>.
 
-QUOTES: Up to 3 verbatim lines from the passage, each formatted as
-  Speaker: "exact wording"
-Copy them character-for-character. Prefer promises, threats, orders, plans, names, numbers, and emotionally decisive lines. Never paraphrase inside quotes. Omit if no line matters.
+QUOTES (<=50 words total): 1-3 short verbatim spoken lines that matter later (promises, threats, orders, plans, names, numbers). Name the speaker for every quote (e.g., "Speaker: exact wording"). Copy them character-for-character; never paraphrase inside quotes; no long speeches; no narration.
 
-RELATIONSHIPS & STATE: Relationship shifts and significant NPC mood/state changes with causes.
+RELATIONSHIPS & STATE (<=40 words): only new shifts and their causes.
 
-OPEN THREADS: Unresolved promises, goals, plans, mysteries, or threats that later scenes must remember.
+OPEN THREADS (<=35 words): only NEW, CHANGED, or RESOLVED threads since <prior_context>. Do not repeat unchanged threads.
+
+DEDUPLICATION:
+- Write each fact once, in its most specific section.
+- QUOTES holds the exact line; EVENTS may refer to the fact without re-quoting it.
+- RELATIONSHIPS & STATE states only the delta, not a retelling of events.
+- ENVIRONMENT describes only what affects the next decision/action.
+- OPEN THREADS lists only unresolved items not already closed.
 
 RULES:
 - Preserve exact proper nouns, numbers, item names, titles, and dates.
 - Never invent; if unsure, omit rather than guess.
 - IGNORE <details> and <summary> blocks only if they contain out-of-character technical data.
 - If nothing new happened, output exactly: [NO SIGNIFICANT CONTENT]
+- TOTAL budget is a hard cap of 280 words. If over, remove detail - never remove exact quotes, proper nouns, numbers, or decisions.
 - Output only the labeled sections; no preamble, no markdown fences, no commentary.`,
   injection_template:
     "[HISTORICAL RECAP, OLDER EVENTS ONLY. This summarizes messages that happened BEFORE the live conversation. The live conversation is the current scene. Use this only for long-term continuity.]\n\n{{summary}}",
@@ -683,8 +689,8 @@ export default function MemoryStrategyPanel() {
                           }
                         />
                         <span className="field-hint">
-                          Wraps each injected snippet — use {"{{summary}}"} as the placeholder for
-                          the snippet text.
+                          Wraps the injected summary block — use {"{{summary}}"} as the placeholder
+                          for the combined summary text.
                         </span>
                       </div>
                       <div className="field">

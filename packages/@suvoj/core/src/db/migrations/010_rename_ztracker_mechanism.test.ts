@@ -69,6 +69,11 @@ describe("migration 010 (rename ztracker mechanism)", () => {
       "drop_auth",
       "theme_aware_tracker_preset_css",
       "memory_prompt_defaults",
+      "budgeted_summary_prompts",
+      "summary_budget_200",
+      "summary_budget_220",
+      "summary_budget_260",
+      "summary_budget_280",
     ]);
 
     const stored = settingValue(db, "tracker_config");
