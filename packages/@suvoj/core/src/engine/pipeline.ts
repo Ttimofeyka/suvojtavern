@@ -30,9 +30,10 @@ import type { CompiledRegexRule } from "./regex";
  *
  * `history` and `tail` are deliberately separate sinks: history is the
  * conversation (trimmable, rewritten by memory stages), while `tail` is
- * injected STATE rendered after the summary. A stage that injects state
- * belongs in `tail` — putting it in `history` would let the budget pass trim
- * it and would move it ahead of the summary in the assembled prompt.
+ * injected STATE rendered after the live conversation, at the end of the
+ * chat-history section. A stage that injects state belongs in `tail` —
+ * putting it in `history` would let the budget pass trim it and would bury
+ * it before the end of the live window.
  */
 
 /** Build-time overrides for the assembler. */
@@ -52,19 +53,17 @@ export interface PromptContext {
   /** Active-swipe chat history, seq-ordered; memory stages rewrite it. */
   history: Message[];
   /**
-   * Transient STATE rows rendered after the conversation and the memory
-   * summary, just before the post-history instructions — the tracker stage
-   * fills it with its snapshots. Deliberately separate from `history`:
-   * injected state is not conversation, so it must neither be trimmed as
-   * history nor re-rendered when the live window moves. Keeping it after the
-   * summary is what lets a summary change (which only happens on chunk
-   * boundaries) invalidate nothing but this block and the instructions that
-   * follow it.
+   * Transient STATE rows rendered after the live conversation, just before
+   * the post-history instructions — the tracker stage fills it with its
+   * snapshots. Deliberately separate from `history`: injected state is not
+   * conversation, so it must neither be trimmed as history nor re-rendered
+   * when the live window moves. Keeping it after the live window puts the
+   * freshest scene state at the end of the prompt.
    */
   tail?: Message[];
   /** Set by the lorebook stage (activations + `commitTurn`). */
   lorebook: LorebookRunResult | null;
-  /** Summary block produced by a memory strategy. */
+  /** Summary block produced by a memory strategy (rendered before the live history). */
   summary?: MemorySummary;
   /**
    * Active generation type for ST `injection_trigger` gating. Undefined →

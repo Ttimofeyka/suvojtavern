@@ -95,7 +95,8 @@ OUTPUT GUIDELINES:
 - If the passage contains no significant new information, output exactly: [NO SIGNIFICANT CONTENT]
 
 Output only the summary text. No preamble, no markdown, no commentary.`,
-  injection_template: "[Summary of past events: {{summary}}]",
+  injection_template:
+    "[HISTORICAL RECAP, OLDER EVENTS ONLY. This summarizes messages that happened BEFORE the live conversation. The live conversation is the current scene. Use this only for long-term continuity.]\n\n{{summary}}",
   mark_summarized: false,
 };
 
@@ -200,15 +201,15 @@ function SummariesDemo() {
         {/* Layer 1: the roll-up chip the level-0 snippets promote into. */}
         <div className="demo-layer">
           <span className="demo-layer-label">layer 1</span>
-          <span className="demo-chip demo-chip-l1">[Summary of past events: …]</span>
+          <span className="demo-chip demo-chip-l1">[HISTORICAL RECAP, OLDER EVENTS ONLY. …]</span>
         </div>
         {/* Layer 0: one wrapped snippet per summarized chunk of messages. */}
         <div className="demo-layer">
           <span className="demo-layer-label">layer 0</span>
           <div className="demo-chips">
-            <span className="demo-chip demo-chip-l0">[Summary of past events: …]</span>
-            <span className="demo-chip demo-chip-l0">[Summary of past events: …]</span>
-            <span className="demo-chip demo-chip-l0">[Summary of past events: …]</span>
+            <span className="demo-chip demo-chip-l0">[HISTORICAL RECAP, OLDER EVENTS ONLY. …]</span>
+            <span className="demo-chip demo-chip-l0">[HISTORICAL RECAP, OLDER EVENTS ONLY. …]</span>
+            <span className="demo-chip demo-chip-l0">[HISTORICAL RECAP, OLDER EVENTS ONLY. …]</span>
           </div>
         </div>
         {/* The ghosted messages: they collapse into the chips above but stay

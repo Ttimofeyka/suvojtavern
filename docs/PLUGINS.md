@@ -618,8 +618,8 @@ const keepLast: MemoryStrategy = {
     const trimmed = history.slice(-20);
     return {
       history: trimmed,
-      // Optional summary rendered after the history (and before the
-      // tracker state block):
+      // Optional summary rendered before the live history (after the
+      // new-chat marker):
       summary:
         history.length > trimmed.length
           ? {
@@ -694,7 +694,7 @@ defined in [`packages/@suvoj/core/src/engine/pipeline.ts`](../packages/@suvoj/co
 > **Reserved ids.** The stage ids `lorebook`, `memory`, `persona`,
 > `history`, and `tracker` belong to the built-in pipeline (the `tracker`
 > stage fills `ctx.tail` with the selected swipe's newest tracker snapshots,
-> which the assembler renders after the chat history and the memory summary).
+> which the assembler renders at the tail, after the live conversation).
 > A plugin declaring one is rejected at load with an error entry, for the same
 > reason as reserved strategy ids — unregistration removes the first stage
 > matching the id, so a plugin stage reusing a built-in's would remove the

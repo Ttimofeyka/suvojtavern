@@ -49,29 +49,32 @@ rules.
 
 The ten slot markers, in their default order:
 
-| Marker               | Renders                                                                                                                                                                                                                 |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main`               | the preset's own **main prompt** text — the system prompt that leads every generation. The character's `system_prompt` never overrides it.                                                                              |
-| `worldInfoBefore`    | lorebook activations whose position is _before the character definitions_                                                                                                                                               |
-| `personaDescription` | the active persona's description                                                                                                                                                                                        |
-| `charDescription`    | the character's description field                                                                                                                                                                                       |
-| `charPersonality`    | the character's personality field, wrapped in the [personality format](#generation-settings) (`{{personality}}` is substituted) — skipped when the field is empty                                                       |
-| `scenario`           | the character's scenario field, wrapped in the [scenario format](#generation-settings) (`{{scenario}}` is substituted) — skipped when the field is empty                                                                |
-| `worldInfoAfter`     | lorebook activations positioned after the character definitions (including the author's-note positions)                                                                                                                 |
-| `dialogueExamples`   | the character's `mes_example`, split into blocks on `<START>`; each block is preceded by the [new example chat prompt](#generation-settings)                                                                            |
-| `chatHistory`        | the conversation itself — the [new chat prompt](#generation-settings), the active history, in-chat injections, and lorebook `@depth` entries; then the **dynamic tail**: the memory summary and the tracker state block |
-| `jailbreak`          | the preset's own **post-history instructions** — the last word after the chat. The character's `post_history_instructions` never overrides it.                                                                          |
+| Marker               | Renders                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `main`               | the preset's own **main prompt** text — the system prompt that leads every generation. The character's `system_prompt` never overrides it.                                                             |
+| `worldInfoBefore`    | lorebook activations whose position is _before the character definitions_                                                                                                                              |
+| `personaDescription` | the active persona's description                                                                                                                                                                       |
+| `charDescription`    | the character's description field                                                                                                                                                                      |
+| `charPersonality`    | the character's personality field, wrapped in the [personality format](#generation-settings) (`{{personality}}` is substituted) — skipped when the field is empty                                      |
+| `scenario`           | the character's scenario field, wrapped in the [scenario format](#generation-settings) (`{{scenario}}` is substituted) — skipped when the field is empty                                               |
+| `worldInfoAfter`     | lorebook activations positioned after the character definitions (including the author's-note positions)                                                                                                |
+| `dialogueExamples`   | the character's `mes_example`, split into blocks on `<START>`; each block is preceded by the [new example chat prompt](#generation-settings)                                                           |
+| `chatHistory`        | the conversation itself — the [new chat prompt](#generation-settings), the **memory summary**, the active history, in-chat injections, and lorebook `@depth` entries; then the **tracker state block** |
+| `jailbreak`          | the preset's own **post-history instructions** — the last word after the chat. The character's `post_history_instructions` never overrides it.                                                         |
 
 A row switched **off** stays saved but is left out of every generation.
 
-> **The summary and the tracker block render AFTER the conversation.** Inside
-> `chatHistory` the order is: new-chat marker → live messages (with depth
-> injections) → memory summary → tracker state block. Both tail blocks are
-> dynamic — the summary is rewritten when a chunk boundary lands, and the
-> tracker block changes every turn — so putting them after the conversation
-> keeps everything before them (the system prompt, the card, the lorebook, and
-> the history) a stable prefix that providers can cache. It also puts the
-> freshest state where a long context's attention is strongest.
+> **The memory summary renders BEFORE the live conversation; the tracker
+> block renders AFTER it.** Inside `chatHistory` the order is: new-chat
+> marker → memory summary → live messages (with depth injections) → tracker
+> state block. The summary is historical recap, so putting it before the live
+> window keeps the prompt chronological and stops the model from treating an
+> old recap's ending as the newest scene. The tracker block is current scene
+> state, so it stays at the tail immediately before the post-history
+> instructions. Both blocks are dynamic — the summary is rewritten when a
+> chunk boundary lands, and the tracker block changes every turn — so a
+> summary rewrite invalidates the live conversation after it, never the canon
+> prefix ahead of it (the system prompt, card, and lorebook stay cacheable).
 >
 > **Volatile macros in the prefix cost a cache miss every turn.** `{{time}}`,
 > `{{date}}`, `{{isotime}}`, `{{isodate}}`, `{{weekday}}`, `{{idle_duration}}`,
@@ -155,8 +158,8 @@ override it globally); the preset editor preserves it untouched.
 > The shipped **Suvoj Default** sets `scan_depth` to 4, and renders its
 > reasoning checklist as a regular prompt immediately after `chatHistory` —
 > so the model reads the tracker's state before the per-turn task. It is not a
-> depth injection: it is never trimmed, and it lands after the summary and
-> tracker rather than inside the live window.
+> depth injection: it is never trimmed, and it lands after the live window
+> and the tracker state block rather than inside the live window.
 
 ---
 

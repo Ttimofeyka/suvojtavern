@@ -111,7 +111,7 @@ describe("volatilePrefixBlocks", () => {
     expect(blocks.map((block) => block.promptId)).toEqual(["jail"]);
   });
 
-  it("does not flag the summary or tracker blocks — they render after the live window", () => {
+  it("does not flag engine-injected summary or tracker blocks", () => {
     // Those blocks are not preset rows at all; a clean prefix must stay clean.
     const blocks = volatilePrefixBlocks([
       row({ id: "main", marker: "main", content: "{{char}} greets {{user}}." }),

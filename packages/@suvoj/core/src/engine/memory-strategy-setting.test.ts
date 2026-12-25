@@ -86,7 +86,7 @@ describe("global memory settings", () => {
     // the summarizer stays silent.
     expect(calls).toBe(0);
     expect(result.summary).toBeDefined();
-    expect(result.summary?.text.startsWith("[Summary of past events:")).toBe(true);
+    expect(result.summary?.text.startsWith("[HISTORICAL RECAP, OLDER EVENTS ONLY.")).toBe(true);
     // Only the strategy selection changed; the preset's memory config stayed.
     expect(result.preset.settings.memory.strategy).toBe("summaries");
     expect(result.preset.settings.memory.config).toEqual({ keep_last: 1 });
@@ -193,7 +193,7 @@ describe("global memory settings", () => {
       strip_patterns: "",
       system_prompt: defaults.system_prompt,
       user_prompt: defaults.user_prompt,
-      injection_template: "[Summary of past events: {{summary}}]",
+      injection_template: defaults.injection_template,
       mark_summarized: false,
     });
     expect(result.summary).toBeDefined();

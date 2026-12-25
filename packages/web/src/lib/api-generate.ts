@@ -21,7 +21,7 @@ export interface MemorySummaryInfo {
   /** Last elided message seq. */
   seqTo: number;
   /** Ready-to-inject text — the snippets wrapped in the configured
-   *  injection template, e.g. `[Summary of past events: …]`. */
+   *  injection template. */
   text: string;
 }
 

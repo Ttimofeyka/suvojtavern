@@ -197,16 +197,16 @@ function trackerMessage(chatId: string, snapshot: TrackerSnapshot, config: Track
  * The built-in `tracker` pipeline stage: renders the latest tracker
  * snapshots attached to the selected (active) swipe of the newest positions
  * (oldest → newest) into `ctx.tail` — the state block the assembler places
- * after the chat history and the memory summary, immediately before the
- * post-history instructions. A no-op when tracking is off for this chat (the
+ * after the live conversation, immediately before the post-history
+ * instructions. A no-op when tracking is off for this chat (the
  * global switch or the chat's own flag), injection is off
  * (`include_last < 1`), or no selected position has a snapshot.
  *
  * Snapshots are STATE, not conversation: they live in `ctx.tail` rather than
  * behind the memory stages, so building a prompt never renders them as
- * trimmable history rows — and, because the block sits after the summary,
- * a summary that changes on a chunk boundary cannot push the tracker out of
- * the model's provider-side prefix cache.
+ * trimmable history rows — and, because the block sits at the tail, the
+ * freshest scene state stays at the end of the prompt where a long context's
+ * attention is strongest.
  */
 export const trackerStage: PipelineStage = {
   id: "tracker",

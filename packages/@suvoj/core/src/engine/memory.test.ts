@@ -16,6 +16,11 @@ import {
 } from "./memory";
 import { summariesConfigSchema } from "./memory/summaries";
 
+const DEFAULT_INJECTION_TEMPLATE =
+  "[HISTORICAL RECAP, OLDER EVENTS ONLY. This summarizes messages that happened BEFORE the live conversation. The live conversation is the current scene. Use this only for long-term continuity.]\n\n{{summary}}";
+const wrapDefault = (summary: string): string =>
+  DEFAULT_INJECTION_TEMPLATE.split("{{summary}}").join(summary);
+
 describe("memory strategies", () => {
   let repos: Repositories;
   beforeEach(() => {
@@ -123,7 +128,7 @@ OUTPUT GUIDELINES:
 - If the passage contains no significant new information, output exactly: [NO SIGNIFICANT CONTENT]
 
 Output only the summary text. No preamble, no markdown, no commentary.`,
-        injection_template: "[Summary of past events: {{summary}}]",
+        injection_template: DEFAULT_INJECTION_TEMPLATE,
         mark_summarized: false,
       });
       expect(parsed).not.toHaveProperty("trigger_tokens");
@@ -168,9 +173,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
       expect(result.history.map((message) => message.seq)).toEqual([5, 6]);
       expect(result.summary?.seqFrom).toBe(1);
       expect(result.summary?.seqTo).toBe(4);
-      expect(result.summary?.text).toBe(
-        "[Summary of past events: first]\n\n[Summary of past events: second]",
-      );
+      expect(result.summary?.text).toBe(`${wrapDefault("first")}\n\n${wrapDefault("second")}`);
       expect(calls).toBe(0);
     });
 
@@ -193,7 +196,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
       // Messages 5–8 are uncovered but outside the newest-2 window —
       // they stay verbatim; assembly never summarizes.
       expect(result.history.map((message) => message.seq)).toEqual([5, 6, 7, 8, 9, 10]);
-      expect(result.summary?.text).toBe("[Summary of past events: old]");
+      expect(result.summary?.text).toBe(wrapDefault("old"));
     });
 
     it("sends mid-gap survivors verbatim once their covering row is gone", async () => {
@@ -242,9 +245,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
       // again — never silently dropped, never re-summarized at assembly
       // time — alongside nothing else (1–4 and 9–12 stay covered).
       expect(result.history.map((message) => message.seq)).toEqual([5, 7, 8]);
-      expect(result.summary?.text).toBe(
-        "[Summary of past events: a]\n\n[Summary of past events: c]",
-      );
+      expect(result.summary?.text).toBe(`${wrapDefault("a")}\n\n${wrapDefault("c")}`);
       // The block's span is the included rows' combined range.
       expect(result.summary).toMatchObject({ seqFrom: 1, seqTo: 12 });
       expect(calls).toBe(0);
@@ -274,7 +275,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
       expect(result.history.map((message) => message.seq)).toEqual([2, 3]);
       expect(result.summary?.seqFrom).toBe(1);
       expect(result.summary?.seqTo).toBe(1);
-      expect(result.summary?.text).toBe("[Summary of past events: covered]");
+      expect(result.summary?.text).toBe(wrapDefault("covered"));
     });
 
     it("never creates level-0 summaries during assembly", async () => {
@@ -326,7 +327,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
       // …then, still over budget, the live tail hard-trimmed down to the
       // summarize_after floor (never below it).
       expect(result.history.map((message) => message.seq)).toEqual([7, 8]);
-      expect(result.summary?.text).toBe("[Summary of past events: 1]");
+      expect(result.summary?.text).toBe(wrapDefault("1"));
     });
 
     it("reuses stored summaries without regenerating them", async () => {
@@ -368,7 +369,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
         summaries: repos.summaries,
       });
       expect(result.history.map((message) => message.seq)).toEqual([5, 6]);
-      expect(result.summary?.text).toBe("[Summary of past events: old]");
+      expect(result.summary?.text).toBe(wrapDefault("old"));
     });
 
     it("does not resurrect covered messages when the live window is empty", async () => {
@@ -390,7 +391,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
       // Every position is covered (e.g. summarize_after was lowered after
       // summaries existed): the summary block is the only representation.
       expect(result.history).toEqual([]);
-      expect(result.summary?.text).toBe("[Summary of past events: all covered]");
+      expect(result.summary?.text).toBe(wrapDefault("all covered"));
     });
 
     it("returns the full history when nothing is covered yet", async () => {
@@ -479,7 +480,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
         summarizeFn: async () => "unused",
       });
       expect(result.history.map((message) => message.seq)).toEqual([5, 6]);
-      expect(result.summary?.text).toBe("[Summary of past events: real]");
+      expect(result.summary?.text).toBe(wrapDefault("real"));
     });
 
     it("produces empty summary text when every covered row is a marker", async () => {
@@ -533,9 +534,7 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
       expect(calls).toBe(0);
       expect(repos.summaries.list(chatId).every((row) => row.level === 0)).toBe(true);
       expect(result.history.map((message) => message.seq)).toEqual([7, 8]);
-      expect(result.summary?.text).toBe(
-        "[Summary of past events: a]\n\n[Summary of past events: b]",
-      );
+      expect(result.summary?.text).toBe(`${wrapDefault("a")}\n\n${wrapDefault("b")}`);
     });
 
     it("excludes marker rows from roll-up batches", async () => {

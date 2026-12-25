@@ -15,10 +15,11 @@ import type { MemoryResult, MemoryStrategy } from "./index";
  * post-response step) or on demand ("Summarize now") — never during prompt
  * assembly. Everything a stored summary covers is replaced by the
  * hierarchical summary block: ghosted turns never render verbatim again.
- * The block is injected at the prompt's TAIL — after the live window, before
- * the tracker state block — so a rewrite on a chunk boundary invalidates
- * only the blocks after it, never the cached canon prefix and conversation
- * ahead of it.
+ * The block is injected at the HEAD of the chat-history section — before the
+ * live window, so the model reads the historical recap before the current
+ * scene; the tracker state block stays at the tail. A rewrite on a chunk
+ * boundary invalidates the live conversation after it, never the cached canon
+ * prefix ahead of it.
  * Each snippet renders through the `injection_template`; when level-0
  * summaries themselves grow too numerous (`max_snippets_per_layer`), the
  * server's promotion pass merges the oldest `snippets_per_promotion` of
@@ -132,7 +133,11 @@ Output only the summary text. No preamble, no markdown, no commentary.`,
    * `{{summary}}` occurrence is replaced by the snippet's text; a template
    * without the placeholder falls back to template + "\n" + text.
    */
-  injection_template: z.string().default("[Summary of past events: {{summary}}]"),
+  injection_template: z
+    .string()
+    .default(
+      "[HISTORICAL RECAP, OLDER EVENTS ONLY. This summarizes messages that happened BEFORE the live conversation. The live conversation is the current scene. Use this only for long-term continuity.]\n\n{{summary}}",
+    ),
   /**
    * Display-only flag: the web UI marks messages covered by summaries;
    * the engine ignores it.

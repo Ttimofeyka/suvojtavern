@@ -381,7 +381,7 @@ describe("prepareGeneration", () => {
     // summarizer (assembly-time level-0 creation is gone).
     expect(calls).toBe(1);
     const summaryMessage = result.messages.find((message) =>
-      message.content.startsWith("[Summary of past events:"),
+      message.content.startsWith("[HISTORICAL RECAP, OLDER EVENTS ONLY."),
     );
     expect(summaryMessage).toBeDefined();
     expect(result.summary).toBeDefined();

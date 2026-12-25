@@ -386,7 +386,7 @@ describe("prompt assembler", () => {
     resetPipelineStages();
   });
 
-  it("renders a memory strategy summary after the history, before the next block", async () => {
+  it("renders a memory strategy summary before the live history, before the next block", async () => {
     const ctx = makeContext();
     registerPipelineStage(
       {
@@ -407,18 +407,20 @@ describe("prompt assembler", () => {
       "[Summary of earlier conversation]\nThey met in the library.",
     );
     expect(summaryIndex).toBeGreaterThan(-1);
-    // Tail placement: after the whole live window, immediately before the
-    // post-history instructions. The summary therefore never sits between the
-    // canon prefix and the conversation, where a rewrite would invalidate the
-    // cached prefix on every chunk boundary.
-    const lastHistoryIndex = contents.indexOf("message 3");
+    // Head placement: after the new-chat marker, before the live conversation.
+    // The historical recap therefore never sits after the live window where
+    // its ending would read as the newest scene state.
+    const newChatIndex = contents.indexOf("[Start a new chat]");
+    const firstHistoryIndex = contents.indexOf("message 0");
     const jailbreakIndex = contents.findIndex((content) => content.includes("Stay in character"));
-    expect(summaryIndex).toBeGreaterThan(lastHistoryIndex);
+    expect(newChatIndex).toBeGreaterThan(-1);
+    expect(summaryIndex).toBeGreaterThan(newChatIndex);
+    expect(summaryIndex).toBeLessThan(firstHistoryIndex);
+    expect(contents[summaryIndex + 1]).toBe("message 0");
     expect(summaryIndex).toBeLessThan(jailbreakIndex);
-    expect(contents[summaryIndex - 1]).toBe("message 3");
   });
 
-  it("renders injected state rows after the summary, before the next block", async () => {
+  it("renders injected state rows after the live history, before the next block", async () => {
     const ctx = makeContext();
     registerPipelineStage(
       {
@@ -452,9 +454,13 @@ describe("prompt assembler", () => {
     const contents = result.messages.map((message) => message.content);
     const summaryIndex = contents.indexOf("SUMMARY BLOCK");
     const stateIndex = contents.indexOf("STATE BLOCK");
+    const firstHistoryIndex = contents.indexOf("message 0");
+    const lastHistoryIndex = contents.indexOf("message 3");
     const jailbreakIndex = contents.findIndex((content) => content.includes("Stay in character"));
-    // Stable-to-dynamic: summary, then state, then the instructions.
-    expect(summaryIndex).toBeLessThan(stateIndex);
+    // Historical summary before the live window; current state at the tail,
+    // then the post-history instructions.
+    expect(summaryIndex).toBeLessThan(firstHistoryIndex);
+    expect(lastHistoryIndex).toBeLessThan(stateIndex);
     expect(stateIndex).toBeLessThan(jailbreakIndex);
   });
 
@@ -508,11 +514,11 @@ describe("prompt assembler", () => {
     expect(contents).toContain("STATE BLOCK");
   });
 
-  it("keeps the canon prefix and conversation byte-stable when the summary changes", async () => {
-    // The whole point of the tail placement: a summary rewrite (a chunk
-    // boundary landing) must not disturb the messages a provider has already
-    // cached. Walk two builds that differ ONLY in the summary text and assert
-    // everything up to (not including) the summary is identical.
+  it("keeps the canon prefix byte-stable when the summary changes", async () => {
+    // The summary renders before the live conversation: a chunk-boundary
+    // rewrite invalidates the conversation after it, but everything ahead of
+    // the summary (the canon prefix + new-chat marker) stays byte-identical
+    // for provider prefix caching.
     const build = async (summaryText: string) => {
       resetPipelineStages();
       registerPipelineStage(
@@ -533,8 +539,12 @@ describe("prompt assembler", () => {
     const summaryIndex = before.messages.findIndex((message) => message.content === "SUMMARY ONE");
     expect(summaryIndex).toBeGreaterThan(0);
     expect(after.messages[summaryIndex]?.content).toBe("SUMMARY TWO");
-    // Every message before the summary is byte-identical, in the same order.
+    expect(before.messages[summaryIndex + 1]?.content).toBe("message 0");
+    // Every message before the summary is byte-identical, in the same order;
+    // the live conversation after it is unchanged too (only the summary moved
+    // in the prompt's chronological layout).
     expect(after.messages.slice(0, summaryIndex)).toEqual(before.messages.slice(0, summaryIndex));
+    expect(after.messages.slice(summaryIndex + 1)).toEqual(before.messages.slice(summaryIndex + 1));
   });
 
   /** One stored rule with overridable fields (schema defaults applied inline). */

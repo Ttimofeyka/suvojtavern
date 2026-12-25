@@ -272,7 +272,9 @@ describe("GET /api/chats/:id/prompt-preview", () => {
     // (joined "sum1\n\nsum2" wrapped once); without the roll-up it would be
     // two separately wrapped snippets. This proves the branch really ran.
     expect(body.summary).toBeDefined();
-    expect(body.summary?.text).toBe("[Summary of past events: sum1\n\nsum2]");
+    expect(body.summary?.text).toBe(
+      "[HISTORICAL RECAP, OLDER EVENTS ONLY. This summarizes messages that happened BEFORE the live conversation. The live conversation is the current scene. Use this only for long-term continuity.]\n\nsum1\n\nsum2",
+    );
     expect(body.summary?.seqFrom).toBe(1);
     expect(body.summary?.seqTo).toBe(4);
     expect(body.messages.some((message) => message.content.includes("Sticky lore."))).toBe(true);

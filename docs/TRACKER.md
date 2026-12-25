@@ -25,8 +25,8 @@ How a snapshot happens:
 4. The reply is parsed and saved onto the message/swipe it followed. The
    panel now shows it — and the built-in `tracker` pipeline stage injects
    the selected swipe's snapshot (and optionally a few predecessors) into
-   every subsequent prompt, right **after the chat history and the memory
-   summary**, immediately before the post-history instructions.
+   every subsequent prompt, right **after the chat history**, immediately
+   before the post-history instructions.
 
 A generation never sees the tracker of the swipe it replaces: previous
 trackers are read by **position**, and the target's own position — every
@@ -204,8 +204,8 @@ Notes on the fiddly ones:
 The part that changes what the model sees. The built-in `tracker` pipeline
 stage runs right **after the chat history** and renders the selected swipe's
 newest snapshots — one per newest message position — into the prompt's
-**state block**: transient text that sits after the live conversation and
-the memory summary, immediately before the post-history instructions. It is
+**state block**: transient text that sits after the live conversation,
+immediately before the post-history instructions. It is
 rendered into every subsequent request but never persisted as chat messages,
 and it is never treated as trimmable history. Hidden sibling swipes are
 never injected: a position contributes only the snapshot attached to its

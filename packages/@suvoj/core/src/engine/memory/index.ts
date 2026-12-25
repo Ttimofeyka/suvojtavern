@@ -12,7 +12,7 @@ import type { Message } from "../../schema/messages";
  *
  * A strategy receives the seq-ordered active history and a token budget for
  * it, and returns the history that survives (plus an optional summary block
- * injected AFTER the history by the assembler). Strategies may persist
+ * injected BEFORE the live history by the assembler). Strategies may persist
  * state through the repositories they are handed (e.g. the summaries
  * strategy stores its summaries in the `summaries` table).
  */
@@ -32,7 +32,7 @@ export interface MemoryContext {
   rng?: () => number;
 }
 
-/** Summary block injected after the history (marker text included). */
+/** Summary block injected before the live history (marker text included). */
 export interface MemorySummary {
   /** First elided message seq. */
   seqFrom: number;

@@ -34,20 +34,21 @@ import { countTokens } from "./tokens";
  * entries. The same-depth ordering rule mirrors ST: higher
  * `injection_order` renders closer to the end of the history.
  *
- * CACHE-STABLE LAYOUT. The two "dynamic" blocks — the memory summary and the
- * injected state rows (`ctx.tail`, filled by the tracker stage) — render at
- * the TAIL of the chatHistory section rather than its head, in the order
- * summary → state → (the blocks that follow the marker, normally the
- * post-history instructions). Everything before them is the canon prefix:
- * the preset's system prompt, the card, and the lorebook. Provider-side
- * prefix caching (OpenAI-compatible automatic caching, Anthropic breakpoints)
- * reuses an unchanged prompt PREFIX, so:
+ * LAYOUT. The memory summary renders at the HEAD of the chat-history
+ * section — after the new-chat marker, before the live conversation — so the
+ * model reads the historical recap first and the current scene last. The
+ * injected state rows (`ctx.tail`, filled by the tracker stage) render at the
+ * TAIL of the chatHistory section, after the live window and before the
+ * blocks that follow the marker (normally the post-history instructions):
+ * history → state → instructions. That puts the newest scene state at the
+ * end of the prompt, where a long context's attention does not decay.
  *
- * - a summary change — which only happens when a chunk boundary lands —
- *   invalidates the tracker/state block and the post-history instructions,
- *   never the long conversation that precedes it;
- * - the newest scene state sits at the end of the prompt, where a long
- *   context's attention does not decay.
+ * Provider-side prefix caching (OpenAI-compatible automatic caching,
+ * Anthropic breakpoints) reuses an unchanged prompt PREFIX: the canon prefix
+ * before `chatHistory` (the preset's system prompt, the card, the lorebook)
+ * stays stable across turns. A summary rewrite — which only happens when a
+ * chunk boundary lands — invalidates the live conversation after it, not
+ * that canon prefix.
  *
  * Volatile macros (`{{time}}`, `{{date}}`, `{{idle_duration}}`, `{{random}}`,
  * …) in the canon prefix defeat that caching: they change the prefix on every
@@ -275,6 +276,10 @@ function buildHistorySection(
     }
   }
 
+  // The memory summary sits between the new-chat marker and the live
+  // conversation: historical recap first, current scene after it.
+  assembled.push(...buildSummaryBlock(ctx));
+
   for (const message of ctx.history) {
     const content = evaluateMessage(message, ctx);
     const promptMessage: PromptMessage = { role: message.role, content };
@@ -298,32 +303,43 @@ function buildHistorySection(
 }
 
 /**
- * Builds the dynamic TAIL of the chat-history section: the memory summary and
- * the injected state rows (`ctx.tail`), in that order.
+ * Builds the memory-summary block rendered at the head of the chat-history
+ * section, before the live conversation.
  *
- * Both are `history: false` — the summary already REPLACED the ranges it
- * covers, and state rows were never conversation — so the budget pass below
- * can never trim them. Rendering them here (rather than at the history head)
- * is what makes the layout cache-stable: a summary rewritten on a chunk
- * boundary only invalidates the blocks after it, and the scope/state the
- * model most needs to obey sits immediately before the post-history
- * instructions instead of buried under the live window.
+ * It is `history: false` — the summary already REPLACED the ranges it covers,
+ * and it is not conversation — so the budget pass below can never trim it.
+ * Rendering it before the live window keeps the prompt chronological: the
+ * model reads the historical recap first, then the current scene, and never
+ * mistakes an old recap's ending for the newest moment.
  */
-function buildDynamicTail(ctx: PromptContext): Assembled[] {
-  const assembled: Assembled[] = [];
-
+function buildSummaryBlock(ctx: PromptContext): Assembled[] {
+  if (!ctx.summary || ctx.summary.text === "") {
+    return [];
+  }
   // The summary text never passes through `evaluate` (it is generated, not
   // templated), so it gets an explicit `prompt` regex pass — and its tokens
   // are recounted so the budget reflects any change.
-  if (ctx.summary && ctx.summary.text !== "") {
-    const summaryText = applyRegex(ctx.summary.text, ctx, "prompt");
-    assembled.push({
+  const summaryText = applyRegex(ctx.summary.text, ctx, "prompt");
+  return [
+    {
       message: { role: "system", content: summaryText },
       tokens: countTokens(summaryText) + MESSAGE_OVERHEAD_TOKENS,
       history: false,
-    });
-  }
+    },
+  ];
+}
 
+/**
+ * Builds the dynamic TAIL of the chat-history section: the injected state
+ * rows (`ctx.tail`, filled by the tracker stage), after the live conversation.
+ *
+ * They are `history: false` — state rows were never conversation — so the
+ * budget pass below can never trim them. Rendering them at the tail puts the
+ * freshest scene state immediately before the post-history instructions
+ * instead of burying it under the live window.
+ */
+function buildStateTail(ctx: PromptContext): Assembled[] {
+  const assembled: Assembled[] = [];
   for (const message of ctx.tail ?? []) {
     const content = evaluateMessage(message, ctx);
     const promptMessage: PromptMessage = { role: message.role, content };
@@ -337,7 +353,6 @@ function buildDynamicTail(ctx: PromptContext): Assembled[] {
       history: false,
     });
   }
-
   return assembled;
 }
 
@@ -513,10 +528,8 @@ export async function buildPrompt(ctx: PromptContext): Promise<PromptBuildResult
           }
         }
         assembled.push(...buildHistorySection(ctx, [...injections, ...lorebookInjections]));
-        // The dynamic tail closes the section: summary, then injected state.
-        // Rendering them AFTER the live window (not before it) keeps the whole
-        // canon prefix + conversation byte-stable across ordinary turns.
-        assembled.push(...buildDynamicTail(ctx));
+        // The dynamic state tail closes the section, after the live window.
+        assembled.push(...buildStateTail(ctx));
         break;
       }
       case undefined:

@@ -15,10 +15,11 @@ import type { PresetPrompt } from "./api-presets";
  * macro in any of those blocks therefore costs a full cache miss on every
  * single turn.
  *
- * The memory summary and the tracker snapshots deliberately render AFTER the
- * live window (see `engine/prompt.ts`), so they are not diagnosed here: a
- * summary that changes on a chunk boundary only invalidates the blocks after
- * it.
+ * The memory summary and the tracker snapshots are engine-injected blocks,
+ * not preset rows, so they are not diagnosed here. The summary renders
+ * before the live window (a chunk-boundary rewrite invalidates the
+ * conversation after it, never the canon prefix ahead of it); the tracker
+ * snapshots render after the live window and change every turn.
  */
 
 /**

@@ -163,7 +163,9 @@ describe("chat summaries", () => {
     expect(genRes.status).toBe(200);
     await genRes.text(); // drain the SSE stream so the route fully runs
     const prompt = JSON.stringify(bodies[0]);
-    expect(prompt).toContain("[Summary of past events: Summary of events.]");
+    expect(prompt).toContain(
+      "[HISTORICAL RECAP, OLDER EVENTS ONLY. This summarizes messages that happened BEFORE the live conversation. The live conversation is the current scene. Use this only for long-term continuity.]\\n\\nSummary of events.",
+    );
     expect(prompt).toContain("Summary of events.");
     expect(prompt).not.toContain("Hello!"); // covered → never verbatim again
     // Restore the shared repos for the other tests of this file.
