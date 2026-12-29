@@ -5,6 +5,7 @@
 import { describe, expect, it } from "bun:test";
 import { createRepositories, migrations, openDatabase, runMigrations } from "@suvoj/core";
 import { createApp } from "../app";
+import { waitForChronicleBackground } from "../chronicle/background";
 
 const sse = (text: string): Response =>
   new Response(
@@ -48,7 +49,19 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-async function setup(opts?: { extraction?: string }) {
+async function setup(opts?: {
+  extraction?: string;
+  /** Parks the Chronicle extraction call until resolved. */
+  extractionGate?: Promise<void>;
+  /** Fires once the Chronicle extraction request has actually started. */
+  onExtractionStarted?: () => void;
+  /** Response body for a tracker generation call. */
+  tracker?: string;
+  /** Parks the tracker generation call until resolved. */
+  trackerGate?: Promise<void>;
+  /** Fires once the tracker generation request has actually started. */
+  onTrackerStarted?: () => void;
+}) {
   const db = openDatabase(":memory:");
   runMigrations(db, migrations);
   const repos = createRepositories(db);
@@ -57,12 +70,31 @@ async function setup(opts?: { extraction?: string }) {
     { is_default: true },
   );
   const bodies: Record<string, unknown>[] = [];
+  const trackerResponse =
+    opts?.tracker ??
+    JSON.stringify({
+      story_time: "Day 2, morning",
+      time_confidence: "exact",
+      time_since_last: "1 day",
+    });
   const fetchImpl = Object.assign(
     async (_url: unknown, init?: RequestInit) => {
       if (init?.body) {
         const parsed = JSON.parse(String(init.body)) as Record<string, unknown>;
         bodies.push(parsed);
-        if (JSON.stringify(parsed.messages ?? "").includes("chronicle archivist")) {
+        const promptText = JSON.stringify(parsed.messages ?? "");
+        if (promptText.includes("Scene Tracker Assistant")) {
+          opts?.onTrackerStarted?.();
+          if (opts?.trackerGate) {
+            await opts.trackerGate;
+          }
+          return sse(trackerResponse);
+        }
+        if (promptText.includes("chronicle archivist")) {
+          opts?.onExtractionStarted?.();
+          if (opts?.extractionGate) {
+            await opts.extractionGate;
+          }
           return sse(opts?.extraction ?? extractionJson);
         }
       }
@@ -293,7 +325,7 @@ describe("Chronicle routes", () => {
     expect(cancelBody.status).toBe("idle");
   });
 
-  it("runs background extraction in the post-response tail without blocking the reply", async () => {
+  it("runs background extraction detached from the reply stream", async () => {
     const { app, repos, chatId, bodies } = await setup();
     repos.settings.set("memory_strategy", "chronicle");
     repos.settings.set("memory_config", {
@@ -311,10 +343,140 @@ describe("Chronicle routes", () => {
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text).toContain('"type":"done"');
+    // The pass is detached: wait for it explicitly before asserting its rows.
+    await waitForChronicleBackground();
     expect(repos.chronicle.listRecaps(chatId).length).toBeGreaterThan(0);
     expect(repos.chronicle.listEvents(chatId).length).toBeGreaterThan(0);
     // Generation request + extraction request(s) were all captured.
     expect(bodies.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("closes the reply stream while Chronicle extraction is still in flight", async () => {
+    let releaseExtraction = (): void => {};
+    const extractionGate = new Promise<void>((resolve) => {
+      releaseExtraction = resolve;
+    });
+    let markExtractionStarted = (): void => {};
+    const extractionStarted = new Promise<void>((resolve) => {
+      markExtractionStarted = resolve;
+    });
+    const { app, repos, chatId } = await setup({
+      extractionGate,
+      onExtractionStarted: markExtractionStarted,
+    });
+    repos.settings.set("memory_strategy", "chronicle");
+    repos.settings.set("memory_config", {
+      chronicle: {
+        extraction_window_size: 5,
+        extract_min_messages: 5,
+        retry_attempts: 0,
+        max_windows_per_run: 10,
+      },
+    });
+    repos.messages.insertMessage(chatId, { role: "user", content: "Next turn" });
+    const res = await app.request(`/api/chats/${chatId}/generate`, jsonInit("POST", {}));
+    expect(res.status).toBe(200);
+    const textPromise = res.text();
+    await extractionStarted;
+
+    // The extraction call is parked, yet the reply stream must still finish.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("reply stream waited for Chronicle extraction")),
+        1000,
+      );
+    });
+    let text: string;
+    try {
+      text = await Promise.race([textPromise, timeout]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+    expect(text).toContain('"type":"done"');
+    expect(repos.chronicle.listRecaps(chatId)).toEqual([]);
+
+    releaseExtraction();
+    await waitForChronicleBackground();
+    expect(repos.chronicle.listRecaps(chatId).length).toBeGreaterThan(0);
+  });
+
+  it("drops an extraction whose window changed while the call was in flight", async () => {
+    let releaseExtraction = (): void => {};
+    const extractionGate = new Promise<void>((resolve) => {
+      releaseExtraction = resolve;
+    });
+    let markExtractionStarted = (): void => {};
+    const extractionStarted = new Promise<void>((resolve) => {
+      markExtractionStarted = resolve;
+    });
+    const { app, repos, chatId } = await setup({
+      extractionGate,
+      onExtractionStarted: markExtractionStarted,
+    });
+    repos.settings.set("memory_strategy", "chronicle");
+    repos.settings.set("memory_config", {
+      chronicle: {
+        extraction_window_size: 5,
+        extract_min_messages: 5,
+        retry_attempts: 0,
+        max_windows_per_run: 10,
+      },
+    });
+    repos.messages.insertMessage(chatId, { role: "user", content: "Next turn" });
+    const res = await app.request(`/api/chats/${chatId}/generate`, jsonInit("POST", {}));
+    const textPromise = res.text();
+    await extractionStarted;
+
+    const edited = repos.messages.listActive(chatId).find((message) => message.seq === 3);
+    if (!edited) {
+      throw new Error("expected message at seq 3");
+    }
+    repos.messages.editMessageContent(edited.id, "Edited while extracting");
+    releaseExtraction();
+    await textPromise;
+    await waitForChronicleBackground();
+
+    expect(repos.chronicle.listRecaps(chatId)).toEqual([]);
+    expect(repos.chronicle.listFailures(chatId)).toEqual([]);
+  });
+
+  it("cancels in-flight background extraction when Chronicle data is cleared", async () => {
+    let releaseExtraction = (): void => {};
+    const extractionGate = new Promise<void>((resolve) => {
+      releaseExtraction = resolve;
+    });
+    let markExtractionStarted = (): void => {};
+    const extractionStarted = new Promise<void>((resolve) => {
+      markExtractionStarted = resolve;
+    });
+    const { app, repos, chatId } = await setup({
+      extractionGate,
+      onExtractionStarted: markExtractionStarted,
+    });
+    repos.settings.set("memory_strategy", "chronicle");
+    repos.settings.set("memory_config", {
+      chronicle: {
+        extraction_window_size: 5,
+        extract_min_messages: 5,
+        retry_attempts: 0,
+        max_windows_per_run: 10,
+      },
+    });
+    repos.messages.insertMessage(chatId, { role: "user", content: "Next turn" });
+    const res = await app.request(`/api/chats/${chatId}/generate`, jsonInit("POST", {}));
+    const textPromise = res.text();
+    await extractionStarted;
+
+    const clear = await app.request(`/api/chats/${chatId}/chronicle`, { method: "DELETE" });
+    expect(clear.status).toBe(200);
+    releaseExtraction();
+    await textPromise;
+    await waitForChronicleBackground();
+
+    expect(repos.chronicle.listRecaps(chatId)).toEqual([]);
   });
 
   it("defers swiped/regenerated window re-extraction until the next user turn", async () => {
@@ -333,6 +495,7 @@ describe("Chronicle routes", () => {
     const first = await app.request(`/api/chats/${chatId}/generate`, jsonInit("POST", {}));
     expect(first.status).toBe(200);
     await first.text();
+    await waitForChronicleBackground();
     expect(repos.chronicle.listRecaps(chatId)).toHaveLength(2);
 
     // Simulate a swipe/edit invalidating the window containing message 10.
@@ -356,6 +519,66 @@ describe("Chronicle routes", () => {
     const next = await app.request(`/api/chats/${chatId}/generate`, jsonInit("POST", {}));
     expect(next.status).toBe(200);
     await next.text();
+    await waitForChronicleBackground();
     expect(repos.chronicle.listRecaps(chatId)).toHaveLength(2);
+  });
+
+  it("waits for the after_reply tracker snapshot before resolving story time", async () => {
+    let releaseTracker = (): void => {};
+    const trackerGate = new Promise<void>((resolve) => {
+      releaseTracker = resolve;
+    });
+    let markTrackerStarted = (): void => {};
+    const trackerStarted = new Promise<void>((resolve) => {
+      markTrackerStarted = resolve;
+    });
+    let extractionStarted = false;
+    const { app, repos, chatId } = await setup({
+      trackerGate,
+      onTrackerStarted: markTrackerStarted,
+      onExtractionStarted: () => {
+        extractionStarted = true;
+      },
+    });
+    repos.settings.set("tracker_config", { enabled: true, auto_mode: "after_reply" });
+    repos.settings.set("memory_strategy", "chronicle");
+    repos.settings.set("memory_config", {
+      chronicle: {
+        extraction_window_size: 6,
+        extract_min_messages: 5,
+        retry_attempts: 0,
+        max_windows_per_run: 10,
+      },
+    });
+    const seq10 = repos.messages.listActive(chatId).find((message) => message.seq === 10);
+    if (!seq10) {
+      throw new Error("expected message at seq 10");
+    }
+    repos.trackers.create(chatId, {
+      message_id: seq10.id,
+      data: { story_time: "Day 1, morning", time_confidence: "exact" },
+    });
+    repos.messages.insertMessage(chatId, { role: "user", content: "Turn 11" });
+
+    const res = await app.request(`/api/chats/${chatId}/generate`, jsonInit("POST", {}));
+    expect(res.status).toBe(200);
+    const textPromise = res.text();
+    await trackerStarted;
+    // Give any incorrectly early Chronicle request time to appear before the
+    // tracker response is released.
+    await Bun.sleep(20);
+    const startedBeforeTrackerFinished = extractionStarted;
+    releaseTracker();
+    const text = await textPromise;
+    expect(startedBeforeTrackerFinished).toBe(false);
+    expect(text).toContain('"type":"done"');
+    await waitForChronicleBackground();
+    const latest = repos.chronicle
+      .listRecaps(chatId)
+      .sort((a, b) => a.seq_to - b.seq_to)
+      .at(-1);
+    expect(latest?.seq_from).toBe(7);
+    expect(latest?.seq_to).toBe(12);
+    expect(latest?.time_to).toBe("Day 2, morning");
   });
 });

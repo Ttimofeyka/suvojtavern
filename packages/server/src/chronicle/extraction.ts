@@ -155,7 +155,7 @@ export interface ChronicleEstimate {
 }
 
 export interface ChronicleExtractionStatus {
-  state: "up_to_date" | "catching_up" | "needs_repair" | "warming_up";
+  state: "up_to_date" | "catching_up" | "needs_repair" | "warming_up" | "waiting";
   latest_seq: number | null;
   last_processed_seq: number | null;
   covered_to: number | null;
@@ -205,6 +205,8 @@ export function chronicleExtractionStatus(
     extractionState = "catching_up";
   } else if (history.length > 0 && warmupRemaining > 0) {
     extractionState = "warming_up";
+  } else if (history.length > 0 && waitingMessages > 0) {
+    extractionState = "waiting";
   } else {
     extractionState = "up_to_date";
   }
@@ -241,8 +243,13 @@ export function estimateChronicleRebuild(
     ignoreWarmup: true,
   });
   const uncoveredMessages = windows.reduce((sum, window) => sum + window.messages.length, 0);
-  const estimatedTokens = history.reduce(
-    (sum, message) => sum + engine.countTokens(message.content),
+  const estimatedTokens = windows.reduce(
+    (sum, window) =>
+      sum +
+      window.messages.reduce(
+        (windowSum, message) => windowSum + engine.countTokens(message.content),
+        0,
+      ),
     0,
   );
   return {
@@ -265,6 +272,35 @@ function extractionSampling(
   };
   delete sampling.stream;
   return sampling;
+}
+
+/**
+ * True when the window still matches the chat's current active transcript:
+ * the chat exists and every message in the range has the same identity and
+ * content that the extraction prompt saw. Used to reject a stale commit after
+ * an edit/delete/swipe landed while the background LLM call was in flight.
+ */
+function windowIsCurrent(repos: Repos, chatId: string, window: ChronicleWindow): boolean {
+  if (!repos.chats.get(chatId)) {
+    return false;
+  }
+  const current = repos.messages
+    .listActive(chatId)
+    .filter((message) => message.seq >= window.seq_from && message.seq <= window.seq_to);
+  if (current.length !== window.messages.length) {
+    return false;
+  }
+  return current.every((message, index) => {
+    const source = window.messages[index];
+    return (
+      source !== undefined &&
+      message.id === source.id &&
+      message.seq === source.seq &&
+      message.role === source.role &&
+      message.name === source.name &&
+      message.content === source.content
+    );
+  });
 }
 
 /**
@@ -350,6 +386,12 @@ export async function extractChronicleWindow(
     }
   }
   if (!parsed) {
+    // A failed call for a window that was edited/deleted/swiped in flight is
+    // stale too: do not record a failure for it (and never insert an orphan
+    // failure row after the chat disappeared).
+    if (opts?.signal?.aborted || !windowIsCurrent(repos, chatId, window)) {
+      return null;
+    }
     repos.chronicle.createFailure(chatId, {
       kind: "extraction",
       seq_from: window.seq_from,
@@ -410,6 +452,10 @@ export async function extractChronicleWindow(
     };
   });
 
+  if (opts?.signal?.aborted || !windowIsCurrent(repos, chatId, window)) {
+    return null;
+  }
+
   const state = repos.chronicle.getState(chatId);
   const softClock = nextSoftClock(
     window.seq_to,
@@ -417,12 +463,20 @@ export async function extractChronicleWindow(
     state,
     timeRange.to.label,
     timeRange.to.confidence,
+    { repos, chatId },
   );
   const lastProcessed =
     state?.last_processed_seq === null || state?.last_processed_seq === undefined
       ? window.seq_to
       : Math.max(state.last_processed_seq, window.seq_to);
 
+  // Re-check right before the synchronous commit: edits/deletes/swipes or a
+  // clear-all may have landed while the LLM/embedding calls were in flight.
+  // The check and commit have no await between them, so no invalidation can
+  // interleave; a changed window stays uncovered for the next pass.
+  if (opts?.signal?.aborted || !windowIsCurrent(repos, chatId, window)) {
+    return null;
+  }
   const committed = repos.chronicle.commitWindow(chatId, {
     seq_from: window.seq_from,
     seq_to: window.seq_to,
@@ -451,6 +505,10 @@ export async function extractChronicleWindow(
       const dossier = committed.dossiers[i];
       const vector = vectors[i];
       if (!dossier || !vector || !embeddingCtx) {
+        continue;
+      }
+      const current = repos.chronicle.getDossier(dossier.id);
+      if (!current || dossierEmbeddingText(current) !== dossierEmbeddingText(dossier)) {
         continue;
       }
       repos.chronicle.setDossierEmbedding(dossier.id, vector, embeddingCtx.model, vector.length);

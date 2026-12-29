@@ -13,12 +13,16 @@ SQLite only (FTS5/BM25 + Float32 BLOB embeddings with brute-force cosine).
   `time_since_last`, and `time_confidence`. When the tracker is disabled or the
   story never states time, a deterministic soft clock advances by
   `soft_clock_minutes_per_turn` and labels are marked approximate (`~Day N, …`).
-- **Structured extraction.** After replies land, a background pass processes
-  uncovered full windows oldest-first through one memory LLM profile. It returns
-  strict JSON: atomic events, a short prose recap, and dossier add/remove/update
-  patches. Malformed output is retried (`retry_attempts`), then recorded in
-  `chronicle_failures`; writes are transactional per window and failures never
-  corrupt existing memory.
+- **Structured extraction.** After replies land, a detached per-chat background
+  pass processes uncovered full windows oldest-first through one memory LLM
+  profile. It is not part of the awaited generation tail, so the reply's
+  `done` event and stream close immediately; overlapping triggers coalesce
+  into at most one follow-up pass. It returns strict JSON: atomic events, a
+  short prose recap, and dossier add/remove/update patches. Malformed output is
+  retried (`retry_attempts`), then recorded in `chronicle_failures`; writes are
+  transactional per window and failures never corrupt existing memory. A
+  window edited/deleted/swiped while its extraction is in flight is rejected
+  at commit time and stays uncovered for the next pass.
 - **Retrieval.** Prompt assembly hides recap-covered messages once the live
   budget is exceeded and injects:
   1. a **stable head block** (recent recap windows, absolute story labels only,

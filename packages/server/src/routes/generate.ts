@@ -6,13 +6,13 @@ import { chronicleConfigSchema, engine, type Profile, tracker } from "@suvoj/cor
 import { Hono } from "hono";
 import { stream } from "hono/streaming";
 import { z } from "zod";
+import { triggerChronicleBackground } from "../chronicle/background";
 import {
   effectiveEmbeddingModel,
   hasStaleChronicleVectors,
   makeQueryEmbedFn,
-  reembedChronicleVectors,
 } from "../chronicle/embedding";
-import { hasChronicleWork, processChroniclePending } from "../chronicle/extraction";
+import { hasChronicleWork } from "../chronicle/extraction";
 import { type Endpoint, GatewayError, resolveEndpoint } from "../gateway";
 import { causeChain } from "../gateway-shared";
 import { resolveActiveProfile, resolveSummarizerProfile } from "../profiles";
@@ -396,7 +396,9 @@ export function generateRoutes(deps: RouteDeps): Hono {
           // The post-response tail: level-0 summarization and the after_reply
           // tracker snapshot. Neither depends on the other — they touch
           // different tables — so they run CONCURRENTLY and the tail costs
-          // `max()` instead of `sum()` of two LLM round-trips.
+          // `max()` instead of `sum()` of two LLM round-trips. Chronicle
+          // extraction is intentionally NOT part of this awaited tail; it is
+          // triggered detached below so the reply stream closes immediately.
           //
           // Both status events are written BEFORE either task starts, so the
           // event order is deterministic regardless of which finishes first,
@@ -465,41 +467,18 @@ export function generateRoutes(deps: RouteDeps): Hono {
           if (trackAfterReply) {
             tailTasks.push(runTracker(persisted.id));
           }
-          if (chronicleConfig !== null && (chroniclePending || chronicleStaleVectors)) {
-            tailTasks.push(
-              (async () => {
-                try {
-                  if (chroniclePending) {
-                    await processChroniclePending(
-                      deps.repos,
-                      deps.gateway,
-                      chatId,
-                      chronicleConfig,
-                      {
-                        signal,
-                        fullOnly: true,
-                      },
-                    );
-                  } else {
-                    await reembedChronicleVectors(
-                      deps.repos,
-                      deps.gateway,
-                      chatId,
-                      chronicleConfig,
-                      { signal },
-                    );
-                  }
-                } catch (err) {
-                  if (signal.aborted || (err instanceof Error && err.name === "AbortError")) {
-                    return;
-                  }
-                  console.error("post-response chronicle extraction failed:", err);
-                }
-              })(),
-            );
-          }
           if (tailTasks.length > 0) {
             await Promise.allSettled(tailTasks);
+          }
+          // Chronicle extraction is detached background work: it must never
+          // keep the generation stream open after the reply is persisted.
+          // Trigger it AFTER the awaited tail so an `after_reply` tracker
+          // snapshot for this reply is already stored when extraction resolves
+          // the window's story time. The runner has its own AbortController
+          // (the request signal dies when the SSE response closes) and
+          // coalesces overlapping triggers.
+          if (chronicleConfig !== null && (chroniclePending || chronicleStaleVectors)) {
+            triggerChronicleBackground(deps.repos, deps.gateway, chatId, chronicleConfig);
           }
           // A client disconnect during the tail leaves nothing to tell.
           if (signal.aborted) {

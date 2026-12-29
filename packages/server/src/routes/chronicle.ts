@@ -14,6 +14,7 @@ import {
 } from "@suvoj/core";
 import { Hono } from "hono";
 import { z } from "zod";
+import { cancelChronicleBackground } from "../chronicle/background";
 import {
   chronicleConfigFor,
   chronicleExtractionStatus,
@@ -339,6 +340,9 @@ export function chronicleRoutes(deps: RouteDeps): Hono {
     if (rebuildManager.isRunning(chatId)) {
       rebuildManager.cancel(chatId);
     }
+    // Abort any detached automatic pass; its commit guard drops stale output,
+    // so the cleared chat cannot be repopulated by work already in flight.
+    cancelChronicleBackground(chatId);
     const deleted = deps.repos.chronicle.deleteAllByChat(chatId);
     return c.json({ ok: true, deleted });
   });

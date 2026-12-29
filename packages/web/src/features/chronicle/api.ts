@@ -121,7 +121,7 @@ export interface ChronicleRebuildStatus {
 }
 
 export interface ChronicleExtractionStatus {
-  state: "up_to_date" | "catching_up" | "needs_repair" | "warming_up";
+  state: "up_to_date" | "catching_up" | "needs_repair" | "warming_up" | "waiting";
   latest_seq: number | null;
   last_processed_seq: number | null;
   covered_to: number | null;

@@ -195,6 +195,12 @@ export async function reembedChronicleVectors(
       if (!event || !vector) {
         continue;
       }
+      // An edit can clear the embedding while the HTTP call is in flight; only
+      // write the vector when the row still carries the text it was built from.
+      const current = repos.chronicle.getEvent(event.id);
+      if (!current || eventEmbeddingText(current) !== eventEmbeddingText(event)) {
+        continue;
+      }
       repos.chronicle.setEventEmbedding(event.id, vector, ctx.model, vector.length);
       updated += 1;
     }
@@ -205,6 +211,11 @@ export async function reembedChronicleVectors(
       const dossier = dossiers[i];
       const vector = vectors[i];
       if (!dossier || !vector) {
+        continue;
+      }
+      // Same guard for dossier patches landing during the embedding call.
+      const current = repos.chronicle.getDossier(dossier.id);
+      if (!current || dossierEmbeddingText(current) !== dossierEmbeddingText(dossier)) {
         continue;
       }
       repos.chronicle.setDossierEmbedding(dossier.id, vector, ctx.model, vector.length);

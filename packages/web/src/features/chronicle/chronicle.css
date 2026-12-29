@@ -82,6 +82,10 @@
   color: var(--fg-muted);
 }
 
+.chronicle-status-badge.is-waiting {
+  color: var(--fg-muted);
+}
+
 .chronicle-status-badge.is-needs_repair {
   color: color-mix(in srgb, var(--danger, var(--fg)) 85%, var(--fg));
 }

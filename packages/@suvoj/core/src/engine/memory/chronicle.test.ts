@@ -231,4 +231,38 @@ describe("chronicle memory strategy", () => {
     expect(result.summary?.text).not.toContain("Window three.");
     expect(result.history.some((message) => message.seq >= 11 && message.seq <= 15)).toBe(true);
   });
+
+  it("keeps memory when live history alone exceeds live_budget_tokens", async () => {
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 20,
+      recap: {
+        recap: "Old recap covering the first twenty messages.",
+        time_label: "Day 1, morning",
+      },
+      events: [],
+      dossierPatches: [],
+    });
+    const history = repos.messages.listActive(chatId);
+    // The uncovered live window (21..30) is ~76 tokens, over this 30-token
+    // live budget. Memory must still be injected and the live window trimmed.
+    const result = await chronicleStrategy.apply(history, 1000, {
+      chatId,
+      config: baseConfig({
+        live_budget_tokens: 30,
+        memory_budget_tokens: 600,
+        raw_fallback_enabled: false,
+      }),
+      summaries: repos.summaries,
+      repos,
+    });
+    expect(result.summary?.text).toContain("Old recap covering the first twenty messages.");
+    expect(result.tail?.text).toContain("CURRENT STORY TIME:");
+    expect(result.history.every((message) => message.seq >= 21)).toBe(true);
+    const memoryTokens =
+      countTokens(result.summary?.text ?? "") + countTokens(result.tail?.text ?? "");
+    expect(
+      memoryTokens + result.history.reduce((sum, m) => sum + countTokens(m.content) + 4, 0),
+    ).toBeLessThanOrEqual(1000);
+  });
 });

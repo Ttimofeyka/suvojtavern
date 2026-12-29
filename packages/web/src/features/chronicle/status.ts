@@ -13,6 +13,8 @@ export function extractionStatusLabel(status: ChronicleExtractionStatus): string
       return `Needs repair · ${status.failures} failure${status.failures === 1 ? "" : "s"}`;
     case "warming_up":
       return `Warming up · ${status.warmup_remaining} msg${status.warmup_remaining === 1 ? "" : "s"} to start`;
+    case "waiting":
+      return `Waiting · ${status.waiting_messages} msg${status.waiting_messages === 1 ? "" : "s"} for next window`;
     case "up_to_date":
       return "Up to date";
   }

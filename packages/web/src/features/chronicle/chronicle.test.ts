@@ -78,9 +78,11 @@ describe("Chronicle web config normalization", () => {
 
     const waiting = {
       ...baseStatus,
+      state: "waiting" as const,
       waiting_messages: 4,
       window_size: 10,
     };
+    expect(extractionStatusLabel(waiting)).toBe("Waiting · 4 msgs for next window");
     expect(extractionStatusDetail(waiting)).toContain("4 msgs waiting for next window (6 more)");
   });
 });

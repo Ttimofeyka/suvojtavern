@@ -170,6 +170,8 @@ export const softClockSchema = z.object({
   confidence: storyTimeConfidenceSchema.default("approximate"),
   /** Optional last processed position the minutes correspond to. */
   last_seq: z.number().int().min(0).optional(),
+  /** Scene transitions already included in `minutes_elapsed` (scene mode). */
+  scene_transitions: z.number().int().min(0).optional(),
 });
 export type SoftClock = z.infer<typeof softClockSchema>;
 

@@ -600,11 +600,12 @@ export const chronicleStrategy: MemoryStrategy = {
 
     // Overflow order: drop lowest-scored retrieved events → dossiers → raw
     // fallback → shrink the stable head block → only then trim live chat.
+    // A live window over its own budget is trimmed in the last-resort step
+    // below; it is NOT a reason to discard memory, because dropping memory
+    // can never reduce `liveTokens`.
     while (
       memoryTokensOf(components) > 0 &&
-      (memoryTokensOf(components) > memoryCap ||
-        liveTokens + memoryTokensOf(components) > budget ||
-        liveTokens > liveBudget)
+      (memoryTokensOf(components) > memoryCap || liveTokens + memoryTokensOf(components) > budget)
     ) {
       if (!dropLowestMemoryPiece(components, config)) {
         break;

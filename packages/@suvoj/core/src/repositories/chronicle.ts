@@ -1281,10 +1281,13 @@ export class ChronicleRepository {
     failures: number;
   } {
     return this.db.transaction(() => {
-      const recaps = stmt(this.db, "DELETE FROM chronicle_recaps WHERE chat_id = ?").run(
+      // Delete events before recaps: events reference recaps via
+      // ON DELETE CASCADE, so deleting recaps first would remove the events
+      // and make the returned event count zero.
+      const events = stmt(this.db, "DELETE FROM chronicle_events WHERE chat_id = ?").run(
         chatId,
       ).changes;
-      const events = stmt(this.db, "DELETE FROM chronicle_events WHERE chat_id = ?").run(
+      const recaps = stmt(this.db, "DELETE FROM chronicle_recaps WHERE chat_id = ?").run(
         chatId,
       ).changes;
       const dossiers = stmt(this.db, "DELETE FROM chronicle_dossiers WHERE chat_id = ?").run(

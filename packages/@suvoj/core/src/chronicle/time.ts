@@ -83,12 +83,13 @@ export function parseStoryDay(label: string | null | undefined): number | null {
 /** Extracts a rough minute-of-day from labels like `evening` / `morning`. */
 function partMinutes(label: string): number | null {
   const lower = label.toLowerCase();
+  // Check "midnight" before "night": the latter is a substring of the former.
+  if (lower.includes("midnight")) return 24 * 60;
   if (lower.includes("night")) return 23 * 60;
   if (lower.includes("morning")) return 8 * 60;
   if (lower.includes("afternoon")) return 14 * 60;
   if (lower.includes("evening")) return 19 * 60;
   if (lower.includes("noon")) return 12 * 60;
-  if (lower.includes("midnight")) return 24 * 60;
   return null;
 }
 
@@ -166,6 +167,79 @@ export function softClockMinutesAt(
     return clock.minutes_elapsed + Math.max(0, seq - 1) * step;
   }
   return SOFT_CLOCK_START_MINUTES + Math.max(0, seq - 1) * step;
+}
+
+/**
+ * Number of scene transitions (tracker location changes) at or before `seq`.
+ * Only the newest snapshot per message position counts; snapshots without a
+ * location are ignored. Scene mode is gated on the tracker being enabled and
+ * on the `soft_clock_scene_based` config knob.
+ */
+function sceneTransitionsUpTo(
+  repos: Repositories,
+  chatId: string,
+  seq: number,
+  config: ChronicleConfig,
+): number {
+  if (!config.soft_clock_scene_based || config.soft_clock_minutes_per_turn <= 0) {
+    return 0;
+  }
+  if (!isTrackerEnabledForChat(repos, chatId)) {
+    return 0;
+  }
+  const latestLocationBySeq = new Map<number, string>();
+  for (const entry of repos.trackers.listWithMessageSeq(chatId)) {
+    if (entry.seq > seq) {
+      break;
+    }
+    const rawLocation = entry.snapshot.data.location;
+    if (typeof rawLocation !== "string") {
+      continue;
+    }
+    const location = rawLocation.trim();
+    if (location !== "") {
+      latestLocationBySeq.set(entry.seq, location);
+    }
+  }
+  const orderedSeqs = [...latestLocationBySeq.keys()].sort((a, b) => a - b);
+  let transitions = 0;
+  let previous: string | null = null;
+  for (const entrySeq of orderedSeqs) {
+    const location = latestLocationBySeq.get(entrySeq);
+    if (location === undefined) {
+      continue;
+    }
+    if (previous !== null && location !== previous) {
+      transitions += 1;
+    }
+    previous = location;
+  }
+  return transitions;
+}
+
+/** Soft-clock minutes at `seq`, adding scene-transition steps when enabled. */
+function softClockMinutesWithScenes(
+  repos: Repositories,
+  chatId: string,
+  seq: number,
+  config: ChronicleConfig,
+  state: { soft_clock?: SoftClock | null } | null,
+): { minutes: number; sceneTransitions: number } {
+  const base = softClockMinutesAt(seq, config, state);
+  if (!config.soft_clock_scene_based) {
+    return { minutes: base, sceneTransitions: 0 };
+  }
+  const total = sceneTransitionsUpTo(repos, chatId, seq, config);
+  const clock = state?.soft_clock ?? null;
+  const stored =
+    clock && typeof clock.last_seq === "number" && seq >= clock.last_seq
+      ? (clock.scene_transitions ?? 0)
+      : 0;
+  const delta = Math.max(0, total - stored);
+  return {
+    minutes: base + delta * config.soft_clock_minutes_per_turn,
+    sceneTransitions: total,
+  };
 }
 
 /** Reads a snapshot's story-time block if it carries a usable label. */
@@ -248,7 +322,7 @@ export function resolveStoryTime(
       }
     }
   }
-  const minutes = softClockMinutesAt(seq, config, state);
+  const minutes = softClockMinutesWithScenes(repos, chatId, seq, config, state).minutes;
   const label = formatSoftClockLabel(minutes);
   const clock = state?.soft_clock ? softClockSchema.safeParse(state.soft_clock) : null;
   const lastKnown = clock?.success ? clock.data.last_known_label : null;
@@ -290,12 +364,17 @@ export function nextSoftClock(
   state: { soft_clock?: SoftClock | null } | null,
   knownLabel: string | null,
   confidence: StoryTimeConfidence,
+  scene?: { repos: Repositories; chatId: string },
 ): SoftClock {
+  const resolved = scene
+    ? softClockMinutesWithScenes(scene.repos, scene.chatId, seq, config, state)
+    : { minutes: softClockMinutesAt(seq, config, state), sceneTransitions: 0 };
   return {
-    minutes_elapsed: softClockMinutesAt(seq, config, state),
+    minutes_elapsed: resolved.minutes,
     last_known_label: knownLabel,
     confidence,
     last_seq: seq,
+    scene_transitions: resolved.sceneTransitions,
   };
 }
 

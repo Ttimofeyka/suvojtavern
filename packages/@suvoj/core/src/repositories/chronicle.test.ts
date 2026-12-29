@@ -338,6 +338,29 @@ describe("ChronicleRepository", () => {
     ]);
   });
 
+  it("reports deleted event counts from deleteAllByChat", () => {
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 4,
+      recap: { recap: "delete me", time_label: "Day 1, morning" },
+      events: [
+        {
+          seq_from: 1,
+          seq_to: 4,
+          summary: "An event to delete",
+          content_hash: "delete-event",
+        },
+      ],
+      dossierPatches: [],
+    });
+    expect(repos.chronicle.deleteAllByChat(chatId)).toEqual({
+      recaps: 1,
+      events: 1,
+      dossiers: 0,
+      failures: 0,
+    });
+  });
+
   it("spreads FTS query terms across all query lines", () => {
     const query = ftsQueryFromText(
       "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu extra\nassistantword\n\nlocationword\ncastword",

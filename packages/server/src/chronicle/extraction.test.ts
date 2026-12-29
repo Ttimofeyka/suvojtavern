@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
   chronicleConfigSchema,
   createRepositories,
+  engine,
   migrations,
   openDatabase,
   type Repositories,
@@ -13,8 +14,13 @@ import {
 } from "@suvoj/core";
 import { createGateway } from "../gateway";
 import type { Gateway } from "../routes-deps";
-import { makeQueryEmbedFn } from "./embedding";
-import { processChroniclePending, regenerateChronicleWindow } from "./extraction";
+import { makeQueryEmbedFn, reembedChronicleVectors } from "./embedding";
+import {
+  chronicleExtractionStatus,
+  estimateChronicleRebuild,
+  processChroniclePending,
+  regenerateChronicleWindow,
+} from "./extraction";
 
 const sse = (text: string): Response =>
   new Response(
@@ -90,6 +96,30 @@ function makeGateway(responses: Array<string | Error>): {
     gateway: createGateway({ repos, fetchImpl }),
     calls: () => call,
   };
+}
+
+function makeParkedMalformedGateway(): {
+  gateway: Gateway;
+  started: Promise<void>;
+  release: () => void;
+} {
+  let release = (): void => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let markStarted = (): void => {};
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const fetchImpl = Object.assign(
+    async () => {
+      markStarted();
+      await gate;
+      return sse("not json");
+    },
+    { preconnect: () => {} },
+  );
+  return { gateway: createGateway({ repos, fetchImpl }), started, release };
 }
 
 describe("Chronicle extraction service", () => {
@@ -197,5 +227,207 @@ describe("Chronicle extraction service", () => {
     const vector = await embed?.("query");
     expect(vector).toBeNull();
     expect(Date.now() - start).toBeLessThan(1000);
+  });
+
+  it("does not record a stale failure after the window was edited in flight", async () => {
+    const config = chronicleConfigSchema.parse({
+      extraction_window_size: 5,
+      extract_min_messages: 5,
+      retry_attempts: 0,
+    });
+    const { gateway, started, release } = makeParkedMalformedGateway();
+    const pending = processChroniclePending(repos, gateway, chatId, config, {
+      fullOnly: false,
+      ignoreWarmup: true,
+    });
+    await started;
+    const message = repos.messages.listActive(chatId).find((item) => item.seq === 3);
+    if (!message) {
+      throw new Error("expected message at seq 3");
+    }
+    repos.messages.editMessageContent(message.id, "edited while extracting");
+    release();
+    await pending;
+    expect(repos.chronicle.listFailures(chatId)).toEqual([]);
+  });
+
+  it("drops a failed extraction when the chat is deleted in flight", async () => {
+    const config = chronicleConfigSchema.parse({
+      extraction_window_size: 5,
+      extract_min_messages: 5,
+      retry_attempts: 0,
+    });
+    const { gateway, started, release } = makeParkedMalformedGateway();
+    const pending = processChroniclePending(repos, gateway, chatId, config, {
+      fullOnly: false,
+      ignoreWarmup: true,
+    });
+    await started;
+    repos.chats.delete(chatId);
+    release();
+    await expect(pending).resolves.toEqual([]);
+    expect(repos.chronicle.listFailures(chatId)).toEqual([]);
+  });
+
+  it("does not overwrite a cleared event embedding with a stale re-embed vector", async () => {
+    const event = repos.chronicle.createEvent(chatId, {
+      seq_from: 1,
+      seq_to: 1,
+      summary: "Old summary",
+      content_hash: "old-hash",
+    });
+    const profile = repos.profiles.create({
+      name: "Embed",
+      base_url: "https://embed.example",
+      model: "embed-model",
+    });
+    const config = chronicleConfigSchema.parse({
+      embedding_profile_id: profile.id,
+      embedding_dim: 2,
+    });
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let markStarted = (): void => {};
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const fetchImpl = Object.assign(
+      async () => {
+        markStarted();
+        await gate;
+        return new Response(JSON.stringify({ data: [{ embedding: [1, 0] }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      { preconnect: () => {} },
+    );
+    const gateway = createGateway({ repos, fetchImpl });
+    const task = reembedChronicleVectors(repos, gateway, chatId, config);
+    await started;
+    repos.chronicle.updateEvent(event.id, {
+      summary: "New summary",
+      content_hash: "new-hash",
+      embedding: null,
+      embedding_model: null,
+      embedding_dim: null,
+    });
+    release();
+    await task;
+    const after = repos.chronicle.getEvent(event.id);
+    expect(after?.summary).toBe("New summary");
+    expect(after?.embedding).toBeNull();
+    expect(repos.chronicle.listEventsNeedingEmbedding(chatId, "embed-model", 2)).toHaveLength(1);
+  });
+
+  it("does not write a stale dossier embedding after a patch changes its facts", async () => {
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 5,
+      recap: { recap: "Mira arrives." },
+      events: [],
+      dossierPatches: [
+        {
+          kind: "npc",
+          name: "Mira",
+          operations: [{ op: "add", fact: "Mira is a guard.", source_seqs: [1] }],
+        },
+      ],
+    });
+    const dossier = repos.chronicle.listDossiers(chatId)[0];
+    if (!dossier) {
+      throw new Error("expected dossier");
+    }
+    const profile = repos.profiles.create({
+      name: "Embed",
+      base_url: "https://embed.example",
+      model: "embed-model",
+    });
+    const config = chronicleConfigSchema.parse({
+      embedding_profile_id: profile.id,
+      embedding_dim: 2,
+    });
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let markStarted = (): void => {};
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const fetchImpl = Object.assign(
+      async () => {
+        markStarted();
+        await gate;
+        return new Response(JSON.stringify({ data: [{ embedding: [1, 0] }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      { preconnect: () => {} },
+    );
+    const gateway = createGateway({ repos, fetchImpl });
+    const task = reembedChronicleVectors(repos, gateway, chatId, config);
+    await started;
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 6,
+      seq_to: 10,
+      recap: { recap: "Mira gets a key." },
+      events: [],
+      dossierPatches: [
+        {
+          kind: "npc",
+          name: "Mira",
+          operations: [{ op: "add", fact: "Mira has a key.", source_seqs: [6] }],
+        },
+      ],
+    });
+    release();
+    await task;
+    const after = repos.chronicle.getDossier(dossier.id);
+    expect(after?.facts).toHaveLength(2);
+    expect(after?.embedding).toBeNull();
+    expect(repos.chronicle.listDossiersNeedingEmbedding(chatId, "embed-model", 2)).toHaveLength(1);
+  });
+
+  it("reports waiting status and estimates only uncovered tokens", () => {
+    const config = chronicleConfigSchema.parse({
+      extraction_window_size: 5,
+      extract_min_messages: 5,
+    });
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 10,
+      recap: { recap: "Covered history." },
+      events: [],
+      dossierPatches: [],
+    });
+    repos.messages.insertMessage(chatId, { role: "user", content: "waiting one" });
+    repos.messages.insertMessage(chatId, { role: "assistant", content: "waiting two" });
+
+    const status = chronicleExtractionStatus(repos, chatId, config);
+    expect(status.state).toBe("waiting");
+    expect(status.pending_windows).toBe(0);
+    expect(status.waiting_messages).toBe(2);
+
+    const estimate = estimateChronicleRebuild(repos, chatId, config);
+    expect(estimate.windows).toBe(1);
+    expect(estimate.uncovered_messages).toBe(2);
+    const expectedTokens = repos.messages
+      .listActive(chatId)
+      .filter((message) => message.seq >= 11)
+      .reduce((sum, message) => sum + engine.countTokens(message.content), 0);
+    expect(estimate.estimated_tokens).toBe(expectedTokens);
+
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 11,
+      seq_to: 12,
+      recap: { recap: "Tail covered." },
+      events: [],
+      dossierPatches: [],
+    });
+    expect(estimateChronicleRebuild(repos, chatId, config).estimated_tokens).toBe(0);
   });
 });

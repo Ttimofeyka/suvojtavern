@@ -37,8 +37,19 @@ export interface ChronicleExtractionPromptInput {
   playerName?: string;
 }
 
-function replaceAll(text: string, placeholder: string, value: string): string {
-  return text.split(placeholder).join(value);
+const TEMPLATE_PLACEHOLDER_PATTERN =
+  /\{\{(time_range|previous_time|previous_recap|dossiers|story_txt|player_name)\}\}/g;
+
+/**
+ * Single-pass placeholder substitution: values are inserted verbatim and
+ * never scanned again, so recap/dossier/message text that happens to contain
+ * `{{story_txt}}` or `{{player_name}}` cannot corrupt the prompt.
+ */
+function renderTemplate(template: string, values: Record<string, string>): string {
+  return template.replace(TEMPLATE_PLACEHOLDER_PATTERN, (match, key: string) => {
+    const value = values[key];
+    return value === undefined ? match : value;
+  });
 }
 
 function renderDossierContext(dossiers: ReadonlyArray<ChronicleDossier>): string {
@@ -85,15 +96,17 @@ export function renderExtractionPrompt(
   ]
     .filter((part): part is string => part !== null)
     .join(" | ");
-  let user = config.extraction_user_prompt;
-  user = replaceAll(user, "{{time_range}}", timeRange);
-  user = replaceAll(user, "{{previous_time}}", previousTime);
-  user = replaceAll(user, "{{previous_recap}}", input.previousRecap ?? "(none)");
-  user = replaceAll(user, "{{dossiers}}", renderDossierContext(input.dossiers));
-  user = replaceAll(user, "{{story_txt}}", renderStoryText(input.messages));
+  const values: Record<string, string> = {
+    time_range: timeRange,
+    previous_time: previousTime,
+    previous_recap: input.previousRecap ?? "(none)",
+    dossiers: renderDossierContext(input.dossiers),
+    story_txt: renderStoryText(input.messages),
+  };
   if (input.playerName) {
-    user = replaceAll(user, "{{player_name}}", input.playerName);
+    values.player_name = input.playerName;
   }
+  const user = renderTemplate(config.extraction_user_prompt, values);
   return { system: config.extraction_system_prompt, user };
 }
 
@@ -247,7 +260,7 @@ export function applyDossierPatches(
     if (patch.aliases) {
       current.aliases = [...new Set([...current.aliases, ...patch.aliases])];
     }
-    if (patch.summary !== undefined) {
+    if (patch.summary !== undefined && patch.summary.trim() !== "") {
       current.summary = patch.summary;
     }
     for (const operation of patch.operations ?? []) {
