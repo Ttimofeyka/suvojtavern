@@ -42,7 +42,32 @@ describe("GET /blobs/*", () => {
     const res = await app.request("/blobs/a1b2c3.webp");
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/webp");
+    expect(res.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
+    expect(res.headers.get("ETag")).toMatch(/^"[0-9a-f]+-[0-9a-f]+"$/);
+    expect(res.headers.get("Last-Modified")).not.toBeNull();
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("answers a matching If-None-Match with 304 and no body", async () => {
+    const { app } = makeApp();
+    const first = await app.request("/blobs/a1b2c3.webp");
+    const etag = first.headers.get("ETag");
+    expect(etag).not.toBeNull();
+    const res = await app.request("/blobs/a1b2c3.webp", {
+      headers: { "If-None-Match": etag ?? "" },
+    });
+    expect(res.status).toBe(304);
+    expect(res.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
+    expect(res.headers.get("ETag")).toBe(etag);
+    expect(await res.text()).toBe("");
+  });
+
+  it("ignores a non-matching If-None-Match", async () => {
+    const { app } = makeApp();
+    const res = await app.request("/blobs/a1b2c3.webp", {
+      headers: { "If-None-Match": '"stale"' },
+    });
+    expect(res.status).toBe(200);
   });
 
   it("404 for a missing blob", async () => {

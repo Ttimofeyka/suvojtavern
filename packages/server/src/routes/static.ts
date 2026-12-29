@@ -83,6 +83,33 @@ function cacheControl(rel: string): string {
   return rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache";
 }
 
+/** Weak validator: the same file has different bytes per content-encoding. */
+function staticEtag(info: { size: number; mtimeMs: number }): string {
+  const mtimeMs = Math.floor(info.mtimeMs);
+  return `W/"${info.size.toString(16)}-${mtimeMs.toString(16)}"`;
+}
+
+/** Weak comparison per RFC 9110: strip `W/` from both sides before matching. */
+function matchesEtag(header: string | undefined, etag: string): boolean {
+  if (header === undefined) {
+    return false;
+  }
+  const bare = etag.replace(/^W\//, "");
+  return header.split(",").some((candidate) => {
+    const trimmed = candidate.trim();
+    return trimmed === "*" || trimmed.replace(/^W\//, "") === bare;
+  });
+}
+
+/** True when If-Modified-Since is at or after the file's mtime (second precision). */
+function notModifiedSince(header: string | undefined, mtimeMs: number): boolean {
+  if (header === undefined) {
+    return false;
+  }
+  const since = Date.parse(header);
+  return !Number.isNaN(since) && Math.floor(mtimeMs / 1000) * 1000 <= since;
+}
+
 /**
  * Serves an existing dist file with cache headers and, for compressible text
  * assets, a brotli/gzip body when the client offers one. Returns null when the
@@ -92,12 +119,27 @@ async function serveFile(
   acceptEncoding: string | undefined,
   resolved: string,
   rel: string,
+  ifNoneMatch: string | undefined,
+  ifModifiedSince: string | undefined,
 ): Promise<Response | null> {
   const info = await stat(resolved).catch(() => null);
   if (!info?.isFile()) {
     return null;
   }
-  const headers: Record<string, string> = { "cache-control": cacheControl(rel) };
+  const etag = staticEtag(info);
+  const headers: Record<string, string> = {
+    "cache-control": cacheControl(rel),
+    etag,
+    "last-modified": info.mtime.toUTCString(),
+  };
+  // Validators let a `no-cache` response (index.html, unhashed public files)
+  // revalidate with a 304 instead of resending the whole body.
+  if (
+    matchesEtag(ifNoneMatch, etag) ||
+    (ifNoneMatch === undefined && notModifiedSince(ifModifiedSince, info.mtimeMs))
+  ) {
+    return new Response(null, { status: 304, headers });
+  }
   const ext = path.extname(resolved).toLowerCase();
   if (COMPRESSIBLE.has(ext)) {
     const encoding = pickEncoding(acceptEncoding);
@@ -135,17 +177,25 @@ export function staticRoutes(_deps?: RouteDeps): Hono {
       return c.json({ error: "Invalid path" }, 400);
     }
     const acceptEncoding = c.req.header("accept-encoding");
+    const ifNoneMatch = c.req.header("if-none-match");
+    const ifModifiedSince = c.req.header("if-modified-since");
     if (rel !== "") {
       const resolved = path.resolve(DIST_DIR, rel);
       if (resolved.startsWith(`${DIST_DIR}${path.sep}`)) {
-        const served = await serveFile(acceptEncoding, resolved, rel);
+        const served = await serveFile(acceptEncoding, resolved, rel, ifNoneMatch, ifModifiedSince);
         if (served !== null) {
           return served;
         }
       }
     }
     const indexPath = path.join(DIST_DIR, "index.html");
-    const index = await serveFile(acceptEncoding, indexPath, "index.html");
+    const index = await serveFile(
+      acceptEncoding,
+      indexPath,
+      "index.html",
+      ifNoneMatch,
+      ifModifiedSince,
+    );
     if (index !== null) {
       return index;
     }
