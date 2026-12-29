@@ -75,6 +75,8 @@ describe("migration 014 (memory prompt defaults)", () => {
       "summary_budget_220",
       "summary_budget_260",
       "summary_budget_280",
+      "summary_budget_310",
+      "chronicle",
     ]);
 
     const summaries = storedSummaries(db);

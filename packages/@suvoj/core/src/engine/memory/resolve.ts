@@ -5,6 +5,7 @@
 import type { z } from "zod";
 import type { Repositories } from "../../repositories";
 import type { Preset } from "../preset";
+import { chronicleConfigSchema } from "./chronicle";
 import { summariesConfigSchema } from "./summaries";
 import { trimConfigSchema } from "./trim";
 
@@ -25,6 +26,7 @@ const MEMORY_CONFIG_KEY = "memory_config";
 const BUILTIN_CONFIG_SCHEMAS: Record<string, z.ZodType> = {
   trim: trimConfigSchema,
   summaries: summariesConfigSchema,
+  chronicle: chronicleConfigSchema,
 };
 
 /** Memory wiring after the global overrides (the `settings.memory` shape). */
@@ -58,7 +60,11 @@ export function resolveMemorySettings(repos: Repositories, preset: Preset): Reso
 
   let strategy = memory.strategy;
   const globalStrategy = repos.settings.get<string>(MEMORY_STRATEGY_KEY);
-  if (globalStrategy === "trim" || globalStrategy === "summaries") {
+  if (
+    globalStrategy === "trim" ||
+    globalStrategy === "summaries" ||
+    globalStrategy === "chronicle"
+  ) {
     strategy = globalStrategy;
   }
 

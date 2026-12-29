@@ -14,6 +14,15 @@ export * from "./lorebook";
 export * from "./macros";
 export * from "./memory";
 export {
+  chronicleConfigSchema,
+  chronicleStrategy,
+  DEFAULT_CHRONICLE_EXTRACTION_SYSTEM_PROMPT,
+  DEFAULT_CHRONICLE_EXTRACTION_USER_PROMPT,
+  DEFAULT_CHRONICLE_HEAD_TEMPLATE,
+  DEFAULT_EMBEDDING_MODEL,
+  DEFAULT_EMBEDDING_QUERY_INSTRUCTION,
+} from "./memory/chronicle";
+export {
   coveredBy,
   coveredByAny,
   isNoContent,

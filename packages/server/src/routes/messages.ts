@@ -2,7 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { invalidateSummaryCoverage, type Message, messageRoleSchema } from "@suvoj/core";
+import {
+  invalidateChronicleCoverage,
+  invalidateSummaryCoverage,
+  type Message,
+  messageRoleSchema,
+} from "@suvoj/core";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { RouteDeps } from "../routes-deps";
@@ -141,7 +146,14 @@ export function messagesRoutes(deps: RouteDeps): Hono {
     if (!parsed.ok) {
       return c.json(parsed.error, 400);
     }
+    const seqsToInvalidate = deps.repos.messages
+      .listActive(id)
+      .filter((message) => message.seq >= parsed.value.from_seq)
+      .map((message) => message.seq);
     const deleted = deps.repos.messages.deleteFromSeq(id, parsed.value.from_seq);
+    if (seqsToInvalidate.length > 0) {
+      invalidateChronicleCoverage({ repos: deps.repos }, id, seqsToInvalidate);
+    }
     return c.json({ ok: true, deleted });
   });
 
@@ -150,14 +162,21 @@ export function messagesRoutes(deps: RouteDeps): Hono {
     if (!parsed.ok) {
       return c.json(parsed.error, 400);
     }
-    const updated = deps.repos.messages.editMessageContent(c.req.param("id"), parsed.value.content);
+    const messageId = c.req.param("id");
+    const previous = deps.repos.messages.get(messageId);
+    const updated = deps.repos.messages.editMessageContent(messageId, parsed.value.content);
     if (!updated) {
       return c.json({ error: "message not found" }, 404);
     }
     // An edit makes the row's tracker snapshot and any summary covering its
     // position stale; drop them so the next prompt sees the edited truth.
-    deps.repos.trackers.deleteForMessage(updated.id);
-    invalidateSummaryCoverage({ repos: deps.repos }, updated.chat_id, [updated.seq]);
+    // A metadata/no-op save that leaves content identical must not drop
+    // coverage.
+    if (previous?.content !== updated.content) {
+      deps.repos.trackers.deleteForMessage(updated.id);
+      invalidateSummaryCoverage({ repos: deps.repos }, updated.chat_id, [updated.seq]);
+      invalidateChronicleCoverage({ repos: deps.repos }, updated.chat_id, [updated.seq]);
+    }
     return c.json(updated);
   });
 
@@ -186,6 +205,7 @@ export function messagesRoutes(deps: RouteDeps): Hono {
     // the already-active swipe is a no-op and must not drop coverage.
     if (!wasActive) {
       invalidateSummaryCoverage({ repos: deps.repos }, message.chat_id, [message.seq]);
+      invalidateChronicleCoverage({ repos: deps.repos }, message.chat_id, [message.seq]);
     }
     return c.json({ ok: true });
   });
@@ -193,9 +213,11 @@ export function messagesRoutes(deps: RouteDeps): Hono {
   // SillyTavern's trash: removes the message at this position with every
   // swipe, so the position itself disappears (not just one variant).
   app.delete("/api/messages/:id", (c) => {
-    if (!deps.repos.messages.deleteMessageGroup(c.req.param("id"))) {
+    const target = deps.repos.messages.get(c.req.param("id"));
+    if (!target || !deps.repos.messages.deleteMessageGroup(target.id)) {
       return c.json({ error: "message not found" }, 404);
     }
+    invalidateChronicleCoverage({ repos: deps.repos }, target.chat_id, [target.seq]);
     return c.json({ ok: true });
   });
 

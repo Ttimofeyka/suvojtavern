@@ -5,6 +5,7 @@
 import type { Database } from "bun:sqlite";
 import { CharactersRepository } from "./characters";
 import { ChatsRepository } from "./chats";
+import { ChronicleRepository } from "./chronicle";
 import { type ChatHookBus, chatHooks } from "./hooks";
 import { SettingsRepository, VariablesRepository } from "./kv";
 import { LorebooksRepository } from "./lorebooks";
@@ -17,6 +18,8 @@ import { TrackerRepository } from "./tracker";
 
 export * from "./characters";
 export * from "./chats";
+export * from "./chronicle";
+export * from "./chronicle-cascade";
 export * from "./hooks";
 export * from "./kv";
 export * from "./lorebooks";
@@ -35,6 +38,7 @@ export interface Repositories {
   characters: CharactersRepository;
   personas: PersonasRepository;
   chats: ChatsRepository;
+  chronicle: ChronicleRepository;
   messages: MessagesRepository;
   lorebooks: LorebooksRepository;
   summaries: SummariesRepository;
@@ -51,6 +55,7 @@ export function createRepositories(db: Database, hooks: ChatHookBus = chatHooks)
     characters: new CharactersRepository(db),
     personas: new PersonasRepository(db),
     chats: new ChatsRepository(db),
+    chronicle: new ChronicleRepository(db),
     messages: new MessagesRepository(db, hooks),
     lorebooks: new LorebooksRepository(db),
     summaries: new SummariesRepository(db),

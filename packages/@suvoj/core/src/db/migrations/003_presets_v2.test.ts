@@ -176,6 +176,8 @@ describe("migration 003 (presets v2)", () => {
       "summary_budget_220",
       "summary_budget_260",
       "summary_budget_280",
+      "summary_budget_310",
+      "chronicle",
     ]);
 
     // Corrupt rows are untouched (sampling/prompts kept verbatim).

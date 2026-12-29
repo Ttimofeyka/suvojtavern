@@ -6,6 +6,7 @@ import { useAtomValue } from "jotai";
 import { motion } from "motion/react";
 import type { ComponentType, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ChroniclePanel from "../../features/chronicle/ChroniclePanel";
 import { fetchPluginTabData, type PluginTabData } from "../../lib/api-plugins";
 import { cx } from "../../lib/cx";
 import {
@@ -22,6 +23,7 @@ import { usePlugins } from "../../stores/plugins";
 import { TemplateFrame } from "../shared/TemplateFrame";
 import type { IconProps } from "../ui/icons";
 import {
+  BookMarked,
   ChevronDown,
   ChevronUp,
   Layers,
@@ -53,7 +55,7 @@ interface ChatDrawerProps {
 interface DrawerTabInfo {
   id: string;
   label: string;
-  kind: "tracker" | "summaries" | "plugin";
+  kind: "tracker" | "summaries" | "chronicle" | "plugin";
   /** Lucide icon name (plugin tabs only; resolved with a Puzzle fallback). */
   icon?: string;
   /** The contributing plugin (plugin tabs only). */
@@ -65,6 +67,7 @@ interface DrawerTabInfo {
 const BUILTIN_TAB_ICONS: Record<string, ComponentType<IconProps>> = {
   tracker: Radar,
   summaries: Sparkles,
+  chronicle: BookMarked,
 };
 
 const iconOf = (tab: DrawerTabInfo): ComponentType<IconProps> =>
@@ -282,6 +285,7 @@ export default function ChatDrawer(props: ChatDrawerProps) {
       tabs.push({ id: "tracker", label: "Tracker", kind: "tracker" });
     }
     tabs.push({ id: "summaries", label: "Summaries", kind: "summaries" });
+    tabs.push({ id: "chronicle", label: "Chronicle", kind: "chronicle" });
     return [...tabs, ...pluginTabs];
   })();
 
@@ -501,6 +505,8 @@ export default function ChatDrawer(props: ChatDrawerProps) {
                     <TrackerPanel chatId={props.chatId} />
                   ) : activeTab.kind === "summaries" ? (
                     <SummariesPanel />
+                  ) : activeTab.kind === "chronicle" ? (
+                    <ChroniclePanel chatId={props.chatId} />
                   ) : (
                     <PluginTabPanel chatId={props.chatId} tab={activeTab} />
                   )}

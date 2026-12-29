@@ -3,7 +3,12 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import type { Database } from "bun:sqlite";
-import { createRepositories, wireSummaryCascade, wireTrackerCascade } from "@suvoj/core";
+import {
+  createRepositories,
+  wireChronicleCascade,
+  wireSummaryCascade,
+  wireTrackerCascade,
+} from "@suvoj/core";
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { type AccessConfig, basicAuth } from "./access";
@@ -13,6 +18,7 @@ import { blobsRoutes } from "./routes/blobs";
 import { characterGenerationRoutes } from "./routes/character-generation";
 import { charactersRoutes } from "./routes/characters";
 import { chatsRoutes } from "./routes/chats";
+import { chronicleRoutes } from "./routes/chronicle";
 import { galleryRoutes } from "./routes/gallery";
 import { generateRoutes } from "./routes/generate";
 import { janitorRoutes } from "./routes/janitor";
@@ -75,6 +81,9 @@ export function createApp(db: Database, opts?: CreateAppOptions): Hono {
   // row's snapshots, batched so a bulk delete is one pass. Same
   // composition-root reasoning as the summary cascade above.
   wireTrackerCascade({ repos });
+  // Chronicle memory windows invalidate on message delete/edit/swipe — same
+  // composition-root wiring as the summary cascade above.
+  wireChronicleCascade({ repos });
   const gateway = createGateway({ repos, fetchImpl: opts?.fetchImpl });
   // Plugins load synchronously (Bun's require of ESM), so the first request
   // already sees them. A missing plugins/ folder simply means zero plugins —
@@ -127,6 +136,7 @@ export function createApp(db: Database, opts?: CreateAppOptions): Hono {
   // from the generate/messages routes so registration order does not matter.
   app.route("/", promptPreviewRoutes(deps));
   app.route("/", summariesRoutes(deps));
+  app.route("/", chronicleRoutes(deps));
   app.route("/", trackerRoutes(deps));
   app.route("/", pluginsRoutes(deps));
   app.route("/", transferRoutes(deps));

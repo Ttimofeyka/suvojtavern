@@ -3,12 +3,13 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import type { z } from "zod";
+import type { Repositories } from "../../repositories";
 import type { SummariesRepository } from "../../repositories/summaries";
 import type { Message } from "../../schema/messages";
 
 /**
  * Memory strategies — customizable history compaction for the prompt
- * pipeline (PLAN_PROMPT: two built-ins, extensible).
+ * pipeline (PLAN_PROMPT: built-ins trim/summaries/chronicle, extensible).
  *
  * A strategy receives the seq-ordered active history and a token budget for
  * it, and returns the history that survives (plus an optional summary block
@@ -29,6 +30,12 @@ export interface MemoryContext {
    * strategy degrades to plain trimming.
    */
   summarizeFn?: (rangeText: string) => Promise<string>;
+  /** Full repository set (Chronicle reads recaps/events/dossiers/tracker). */
+  repos?: Repositories;
+  /** Server-injected query-embedding bridge for Chronicle retrieval. */
+  embedQueryFn?: (text: string) => Promise<Float32Array | null>;
+  /** Effective embedding model id (resolved by the server from the profile). */
+  embeddingModel?: string;
   rng?: () => number;
 }
 
@@ -45,7 +52,10 @@ export interface MemorySummary {
 export interface MemoryResult {
   /** Surviving (or replacement) history, still seq-ordered. */
   history: Message[];
+  /** Stable historical block injected BEFORE the live history. */
   summary?: MemorySummary;
+  /** Dynamic memory block injected AFTER the live history (Chronicle tail). */
+  tail?: MemorySummary;
 }
 
 export interface MemoryStrategy {
@@ -82,9 +92,11 @@ export function resetMemoryStrategies(): void {
 }
 
 // Built-ins (their imports from this module are type-only → no runtime cycle).
+import { chronicleStrategy } from "./chronicle";
 import { summariesStrategy } from "./summaries";
 import { trimStrategy } from "./trim";
 
+export { chronicleStrategy } from "./chronicle";
 export type { ResolvedMemory } from "./resolve";
 export { resolveMemorySettings } from "./resolve";
 export { summariesStrategy } from "./summaries";
@@ -92,6 +104,7 @@ export { trimStrategy } from "./trim";
 
 registerMemoryStrategy(trimStrategy);
 registerMemoryStrategy(summariesStrategy);
+registerMemoryStrategy(chronicleStrategy);
 
 /**
  * Ids of the built-in strategies, derived from the same objects registered
@@ -104,4 +117,5 @@ registerMemoryStrategy(summariesStrategy);
 export const BUILTIN_MEMORY_STRATEGY_IDS: readonly string[] = [
   trimStrategy.id,
   summariesStrategy.id,
+  chronicleStrategy.id,
 ];

@@ -2,10 +2,17 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { engine, type Profile, tracker } from "@suvoj/core";
+import { chronicleConfigSchema, engine, type Profile, tracker } from "@suvoj/core";
 import { Hono } from "hono";
 import { stream } from "hono/streaming";
 import { z } from "zod";
+import {
+  effectiveEmbeddingModel,
+  hasStaleChronicleVectors,
+  makeQueryEmbedFn,
+  reembedChronicleVectors,
+} from "../chronicle/embedding";
+import { hasChronicleWork, processChroniclePending } from "../chronicle/extraction";
 import { type Endpoint, GatewayError, resolveEndpoint } from "../gateway";
 import { causeChain } from "../gateway-shared";
 import { resolveActiveProfile, resolveSummarizerProfile } from "../profiles";
@@ -212,6 +219,22 @@ export function generateRoutes(deps: RouteDeps): Hono {
               await emitTracker(previous.id);
             }
           }
+          // Chronicle retrieval needs its dedicated query embedding (with a
+          // short timeout; failures fall back to FTS inside the strategy).
+          // Resolve the active memory wiring early so non-chronicle chats pay
+          // nothing and a missing embedding profile skips the call entirely.
+          const earlyPreset = engine.loadPreset(deps.repos, body.value.preset_id);
+          const earlyMemory = engine.resolveMemorySettings(deps.repos, earlyPreset);
+          const earlyChronicleConfig =
+            earlyMemory.strategy === "chronicle"
+              ? chronicleConfigSchema.parse(earlyMemory.config)
+              : null;
+          const chronicleEmbedQueryFn = earlyChronicleConfig
+            ? makeQueryEmbedFn(deps.repos, deps.gateway, earlyChronicleConfig, { signal })
+            : undefined;
+          const chronicleEmbeddingModel = earlyChronicleConfig
+            ? effectiveEmbeddingModel(deps.repos, earlyChronicleConfig)
+            : undefined;
           const prepared = await engine.prepareGeneration({
             repos: deps.repos,
             chatId,
@@ -234,6 +257,8 @@ export function generateRoutes(deps: RouteDeps): Hono {
               config: summariesConfig,
               playerName: personaNameOf(deps.repos, chatId),
             }),
+            embedQueryFn: chronicleEmbedQueryFn,
+            embeddingModel: chronicleEmbeddingModel,
             // Plugin-contributed controls (namespaced `plugin:<id>:<control>`)
             // merge OVER the preset's own — the engine maps both into
             // `{{ui:…}}`. The preset half is resolved inside
@@ -343,6 +368,16 @@ export function generateRoutes(deps: RouteDeps): Hono {
               : body.value.continue === true
                 ? "continue"
                 : "append";
+          // Chronicle deferral: a swipe/regenerate/continue (or an empty
+          // send with no fresh user turn) invalidates a window but must NOT
+          // re-extract it after this reply — repeated swipes would otherwise
+          // pay one memory call per swipe. The dirty window stays uncovered
+          // and is picked up on the NEXT real user turn's post-response tail.
+          const preReplyTail = deps.repos.messages.listActive(chatId).at(-1);
+          const chronicleUserTurn =
+            body.value.regenerate !== true &&
+            body.value.continue !== true &&
+            preReplyTail?.role === "user";
           // The final text is decided here; the `ai` regex transform (and the
           // `regex_applied` marker) is applied by persistAssistantMessage
           // itself, so append/regenerate/continue cannot drift apart. The
@@ -379,6 +414,19 @@ export function generateRoutes(deps: RouteDeps): Hono {
           const summarizePending =
             prepared.preset.settings.memory.strategy === "summaries" &&
             hasSummarizationWork(deps.repos, chatId, summariesConfig, { fullOnly: true });
+          const chronicleActive = prepared.preset.settings.memory.strategy === "chronicle";
+          const chronicleConfig = chronicleActive
+            ? chronicleConfigSchema.parse(prepared.preset.settings.memory.config)
+            : null;
+          const chroniclePending =
+            chronicleConfig !== null &&
+            chronicleUserTurn &&
+            hasChronicleWork(deps.repos, chatId, chronicleConfig, { fullOnly: true });
+          const chronicleStaleVectors =
+            chronicleActive &&
+            chronicleConfig !== null &&
+            chronicleUserTurn &&
+            hasStaleChronicleVectors(deps.repos, chatId, chronicleConfig);
           const trackAfterReply = trackerOnForChat && trackerConfig.auto_mode === "after_reply";
           if (summarizePending) {
             await s.write(encodeSseEvent({ type: "status", stage: "summarizing" }));
@@ -416,6 +464,39 @@ export function generateRoutes(deps: RouteDeps): Hono {
           }
           if (trackAfterReply) {
             tailTasks.push(runTracker(persisted.id));
+          }
+          if (chronicleConfig !== null && (chroniclePending || chronicleStaleVectors)) {
+            tailTasks.push(
+              (async () => {
+                try {
+                  if (chroniclePending) {
+                    await processChroniclePending(
+                      deps.repos,
+                      deps.gateway,
+                      chatId,
+                      chronicleConfig,
+                      {
+                        signal,
+                        fullOnly: true,
+                      },
+                    );
+                  } else {
+                    await reembedChronicleVectors(
+                      deps.repos,
+                      deps.gateway,
+                      chatId,
+                      chronicleConfig,
+                      { signal },
+                    );
+                  }
+                } catch (err) {
+                  if (signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+                    return;
+                  }
+                  console.error("post-response chronicle extraction failed:", err);
+                }
+              })(),
+            );
           }
           if (tailTasks.length > 0) {
             await Promise.allSettled(tailTasks);

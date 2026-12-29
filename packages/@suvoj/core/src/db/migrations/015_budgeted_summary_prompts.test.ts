@@ -68,6 +68,8 @@ describe("migration 015 (budgeted summary prompts)", () => {
       "summary_budget_220",
       "summary_budget_260",
       "summary_budget_280",
+      "summary_budget_310",
+      "chronicle",
     ]);
 
     const summaries = storedSummaries(db);

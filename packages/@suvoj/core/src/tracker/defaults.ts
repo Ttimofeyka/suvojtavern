@@ -32,6 +32,9 @@ Key instructions:
 * Never invent. If a fact is not in the transcript or the previous tracker, write "unknown" rather than filling it in. Do not use reasonable assumptions or default character details.
 * Include underwear in "outfit" when the scene establishes it. If the character is undressed, list the removed outfit.
 * Location: a specific primary scene location with increasing specificity.
+* Story time: copy the previous "story_time" unless the scene clearly shows time passing. Use relative labels such as "Day 12, evening"; never invent exact dates, and only state absolute dates when the prose explicitly gives them.
+* Story time phases advance in this order: morning -> afternoon -> evening -> night -> next day's morning. "Day N, night" is the night after Day N evening; once it becomes morning after that night, increment to "Day N+1, morning". Never go from night back to morning of the same day. If time passes overnight, advance the day number.
+* time_since_last records the gap since the previous snapshot (e.g. "same evening", "~2 hours", "3 days"). time_confidence is exact only when the prose states the time, approximate when inferred, unknown when unstated.
 * Respond with the full tracker every time. Do not emit a partial object.`;
 
 /**
@@ -43,6 +46,21 @@ export const DEFAULT_TRACKER_SCHEMA: Record<string, unknown> = {
   type: "object",
   description: "Snapshot of the current roleplay scene",
   properties: {
+    story_time: {
+      type: "string",
+      description:
+        "Relative story time label, e.g. 'Day 12, evening'. Phases advance morning -> afternoon -> evening -> night -> next day's morning; never go from night back to morning of the same day. Copy previous unless the scene shows time passing; never invent exact dates; absolute dates only when the prose explicitly states them.",
+    },
+    time_since_last: {
+      type: "string",
+      description: "Gap since the previous snapshot, e.g. 'same evening', '~2 hours', '3 days'.",
+    },
+    time_confidence: {
+      type: "string",
+      enum: ["exact", "approximate", "unknown"],
+      description:
+        "exact only when the prose states the time; approximate when inferred; unknown when unstated.",
+    },
     location: {
       type: "string",
       description: "Specific scene location with increasing specificity",
@@ -143,7 +161,16 @@ export const DEFAULT_TRACKER_SCHEMA: Record<string, unknown> = {
       },
     },
   },
-  required: ["location", "characters", "offstage", "knownCast", "secrets"],
+  required: [
+    "story_time",
+    "time_since_last",
+    "time_confidence",
+    "location",
+    "characters",
+    "offstage",
+    "knownCast",
+    "secrets",
+  ],
 };
 
 /**

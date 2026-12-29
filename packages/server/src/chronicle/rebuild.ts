@@ -1,0 +1,273 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+import type { ChronicleConfig, ChronicleState, Profile } from "@suvoj/core";
+import type { Endpoint } from "../gateway";
+import { resolveEndpoint } from "../gateway";
+import { resolveSummarizerProfile } from "../profiles";
+import type { Gateway, Repos } from "../routes-deps";
+import { reembedChronicleVectors } from "./embedding";
+import {
+  estimateChronicleRebuild,
+  extractChronicleWindow,
+  uncoveredChronicleWindows,
+} from "./extraction";
+import { withChronicleChatLock } from "./lock";
+
+export interface ChronicleRebuildStatus {
+  status: ChronicleState["rebuild_status"];
+  progress: Record<string, unknown> | null;
+}
+
+interface RebuildJob {
+  paused: boolean;
+  cancelled: boolean;
+  waiters: Array<() => void>;
+  controller: AbortController;
+}
+
+/**
+ * Per-app manual Chronicle rebuild jobs. Each chat has at most one job; its
+ * status/progress is persisted in `chronicle_state` so a polled GET sees the
+ * same truth, and the job can be paused, resumed, or cancelled between
+ * windows. Only manual rebuilds use this manager; post-response extraction
+ * runs directly in the generation tail.
+ */
+export class ChronicleRebuildManager {
+  private readonly jobs = new Map<string, RebuildJob>();
+
+  constructor(
+    private readonly repos: Repos,
+    private readonly gateway: Gateway,
+  ) {}
+
+  status(chatId: string): ChronicleRebuildStatus {
+    const state = this.repos.chronicle.getState(chatId);
+    return {
+      status: state?.rebuild_status ?? "idle",
+      progress: state?.rebuild_progress ?? null,
+    };
+  }
+
+  start(chatId: string, config: ChronicleConfig): ChronicleRebuildStatus {
+    const existing = this.jobs.get(chatId);
+    if (existing && !existing.cancelled) {
+      return this.status(chatId);
+    }
+    const job: RebuildJob = {
+      paused: false,
+      cancelled: false,
+      waiters: [],
+      controller: new AbortController(),
+    };
+    this.jobs.set(chatId, job);
+    const estimate = estimateChronicleRebuild(this.repos, chatId, config);
+    const progress: Record<string, unknown> = {
+      phase: "running",
+      started_at: new Date().toISOString(),
+      total_windows: estimate.windows,
+      completed_windows: 0,
+      total_messages: estimate.messages,
+      current_from: null,
+      current_to: null,
+      errors: 0,
+    };
+    this.repos.chronicle.updateState(chatId, {
+      rebuild_status: "running",
+      rebuild_progress: progress,
+    });
+    void this.run(chatId, config, job, progress);
+    return this.status(chatId);
+  }
+
+  pause(chatId: string): ChronicleRebuildStatus {
+    const job = this.jobs.get(chatId);
+    if (!job || job.cancelled) {
+      return this.status(chatId);
+    }
+    job.paused = true;
+    const state = this.repos.chronicle.getState(chatId);
+    this.repos.chronicle.updateState(chatId, {
+      rebuild_status: "paused",
+      rebuild_progress: {
+        ...(state?.rebuild_progress ?? {}),
+        phase: "paused",
+        paused_at: new Date().toISOString(),
+      },
+    });
+    return this.status(chatId);
+  }
+
+  resume(chatId: string): ChronicleRebuildStatus {
+    const job = this.jobs.get(chatId);
+    if (!job || job.cancelled) {
+      return this.status(chatId);
+    }
+    job.paused = false;
+    const state = this.repos.chronicle.getState(chatId);
+    this.repos.chronicle.updateState(chatId, {
+      rebuild_status: "running",
+      rebuild_progress: {
+        ...(state?.rebuild_progress ?? {}),
+        phase: "running",
+        resumed_at: new Date().toISOString(),
+      },
+    });
+    const waiters = job.waiters.splice(0);
+    for (const resolve of waiters) {
+      resolve();
+    }
+    return this.status(chatId);
+  }
+
+  cancel(chatId: string): ChronicleRebuildStatus {
+    const job = this.jobs.get(chatId);
+    if (job) {
+      job.cancelled = true;
+      job.paused = false;
+      job.controller.abort();
+      const waiters = job.waiters.splice(0);
+      for (const resolve of waiters) {
+        resolve();
+      }
+      this.jobs.delete(chatId);
+    }
+    this.repos.chronicle.updateState(chatId, {
+      rebuild_status: "idle",
+      rebuild_progress: null,
+    });
+    return this.status(chatId);
+  }
+
+  /** True when a background rebuild job for this chat is active. */
+  isRunning(chatId: string): boolean {
+    return this.jobs.has(chatId);
+  }
+
+  private async waitWhilePaused(job: RebuildJob): Promise<void> {
+    while (job.paused && !job.cancelled) {
+      await new Promise<void>((resolve) => {
+        job.waiters.push(resolve);
+      });
+    }
+  }
+
+  private async run(
+    chatId: string,
+    config: ChronicleConfig,
+    job: RebuildJob,
+    progress: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      let completed = 0;
+      let profileResolved = false;
+      let profile: Profile | null = null;
+      let endpoint: Endpoint | undefined;
+      for (;;) {
+        if (job.cancelled) {
+          return;
+        }
+        if (job.paused) {
+          await this.waitWhilePaused(job);
+          if (job.cancelled) {
+            return;
+          }
+        }
+        const windows = uncoveredChronicleWindows(this.repos, chatId, config, {
+          fullOnly: false,
+          ignoreWarmup: true,
+        });
+        const window = windows[0];
+        if (!window) {
+          break;
+        }
+        if (!profileResolved) {
+          profileResolved = true;
+          profile = resolveSummarizerProfile(this.repos, config.profile_id);
+          if (profile) {
+            try {
+              endpoint = await resolveEndpoint(this.repos, profile);
+            } catch {
+              endpoint = undefined;
+            }
+          }
+        }
+        this.repos.chronicle.updateState(chatId, {
+          rebuild_status: "running",
+          rebuild_progress: {
+            ...progress,
+            completed_windows: completed,
+            current_from: window.seq_from,
+            current_to: window.seq_to,
+          },
+        });
+        const result = await withChronicleChatLock(chatId, () =>
+          extractChronicleWindow(this.repos, this.gateway, chatId, window, config, {
+            profile,
+            endpoint,
+            signal: job.controller.signal,
+          }),
+        );
+        if (job.cancelled) {
+          return;
+        }
+        if (!result) {
+          this.repos.chronicle.updateState(chatId, {
+            rebuild_status: "failed",
+            rebuild_progress: {
+              ...progress,
+              completed_windows: completed,
+              errors: 1,
+              current_from: window.seq_from,
+              current_to: window.seq_to,
+              last_error: "Extraction failed",
+              finished_at: new Date().toISOString(),
+            },
+          });
+          this.jobs.delete(chatId);
+          return;
+        }
+        completed += 1;
+        progress.completed_windows = completed;
+      }
+      try {
+        await reembedChronicleVectors(this.repos, this.gateway, chatId, config, {
+          signal: job.controller.signal,
+          limit: 200,
+        });
+      } catch {
+        // Best-effort vector refresh after rebuild.
+      }
+      if (job.cancelled) {
+        return;
+      }
+      this.repos.chronicle.updateState(chatId, {
+        rebuild_status: "idle",
+        rebuild_progress: {
+          ...progress,
+          phase: "done",
+          completed_windows: completed,
+          current_from: null,
+          current_to: null,
+          done: true,
+          finished_at: new Date().toISOString(),
+        },
+      });
+      this.jobs.delete(chatId);
+    } catch (err) {
+      if (job.cancelled) {
+        return;
+      }
+      this.repos.chronicle.updateState(chatId, {
+        rebuild_status: "failed",
+        rebuild_progress: {
+          ...progress,
+          last_error: err instanceof Error ? err.message : String(err),
+          finished_at: new Date().toISOString(),
+        },
+      });
+      this.jobs.delete(chatId);
+    }
+  }
+}

@@ -84,6 +84,7 @@ export interface PromptBuildResult {
   budget: PromptBudget;
   lorebook: LorebookRunResult | null;
   summary?: MemorySummary;
+  memoryTail?: MemorySummary;
 }
 
 const DEFAULT_CONTEXT_SIZE = 128000;
@@ -330,6 +331,27 @@ function buildSummaryBlock(ctx: PromptContext): Assembled[] {
 }
 
 /**
+ * Builds the dynamic memory TAIL block (Chronicle retrieved events/dossiers +
+ * CURRENT STORY TIME), rendered after the live conversation and before the
+ * tracker state tail. Generated text gets the regex-only pass (never macro
+ * evaluation) and is `history: false` so budget trimming never drops it as a
+ * conversation row.
+ */
+function buildMemoryTailBlock(ctx: PromptContext): Assembled[] {
+  if (!ctx.memoryTail || ctx.memoryTail.text === "") {
+    return [];
+  }
+  const text = applyRegex(ctx.memoryTail.text, ctx, "prompt");
+  return [
+    {
+      message: { role: "system", content: text },
+      tokens: countTokens(text) + MESSAGE_OVERHEAD_TOKENS,
+      history: false,
+    },
+  ];
+}
+
+/**
  * Builds the dynamic TAIL of the chat-history section: the injected state
  * rows (`ctx.tail`, filled by the tracker stage), after the live conversation.
  *
@@ -528,7 +550,9 @@ export async function buildPrompt(ctx: PromptContext): Promise<PromptBuildResult
           }
         }
         assembled.push(...buildHistorySection(ctx, [...injections, ...lorebookInjections]));
-        // The dynamic state tail closes the section, after the live window.
+        // The dynamic memory tail (Chronicle) closes the live history, then
+        // the tracker state tail closes the section.
+        assembled.push(...buildMemoryTailBlock(ctx));
         assembled.push(...buildStateTail(ctx));
         break;
       }
@@ -585,5 +609,6 @@ export async function buildPrompt(ctx: PromptContext): Promise<PromptBuildResult
     budget: { context, used: keptTokens, remaining: budget - keptTokens },
     lorebook: ctx.lorebook,
     summary: ctx.summary,
+    memoryTail: ctx.memoryTail,
   };
 }

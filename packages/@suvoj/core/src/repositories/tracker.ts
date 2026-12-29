@@ -99,6 +99,27 @@ export class TrackerRepository {
   }
 
   /**
+   * Snapshots joined with the chat position of their message, oldest first:
+   * used by Chronicle story-time resolution to find the nearest tracker
+   * snapshot at or before a message seq. Only snapshots attached to the
+   * selected (active) swipe are returned, and orphaned snapshots are skipped.
+   */
+  listWithMessageSeq(chatId: string): Array<{ snapshot: TrackerSnapshot; seq: number }> {
+    return stmt<TrackerSnapshotRow & { message_seq: number }>(
+      this.db,
+      `SELECT t.*, m.seq AS message_seq FROM tracker_snapshots t
+       JOIN messages m ON m.id = t.message_id AND m.chat_id = t.chat_id
+       WHERE t.chat_id = ? AND m.active = 1
+       ORDER BY m.seq, t.seq, t.rowid`,
+    )
+      .all(chatId)
+      .map((row) => ({
+        snapshot: parseTrackerSnapshot(row),
+        seq: row.message_seq,
+      }));
+  }
+
+  /**
    * Swipe-aware generation read: the same active-swipe selection as
    * {@link listForActiveMessages}, restricted to positions strictly BEFORE
    * `seq` — the "previous trackers" handed to the tracker model. Restricting

@@ -13,10 +13,16 @@ import { EyeOff, RotateCcw } from "../ui/icons";
 import { Presence } from "../ui/presence";
 import "../../styles/memory.css";
 import "../../styles/settings.css";
+import ChronicleSettings from "../../features/chronicle/ChronicleSettings";
+import {
+  CHRONICLE_DEFAULTS,
+  type ChronicleConfig,
+  normalizeChronicleConfig,
+} from "../../features/chronicle/config";
 import { SettingsError, SettingsLoading, SettingsSaved } from "./SettingsStates";
 import { StepperRow } from "./Stepper";
 
-/** The two built-in strategies (ids are the engine's registry keys). */
+/** The built-in strategies (ids are the engine's registry keys). */
 const STRATEGIES = [
   {
     id: "trim",
@@ -27,6 +33,12 @@ const STRATEGIES = [
     id: "summaries",
     name: "Layered Summaries",
     description: "Compress older turns into layered summaries, keep recent turns verbatim.",
+  },
+  {
+    id: "chronicle",
+    name: "Chronicle",
+    description:
+      "Time-aware recaps, structured events, and persistent dossiers with per-turn retrieval.",
   },
 ] as const;
 
@@ -61,10 +73,10 @@ interface SummariesConfig {
 /** Engine defaults — mirror @suvoj/core engine/memory/trim.ts + summaries.ts. */
 const TRIM_DEFAULTS: TrimConfig = { keep_last: 2, min_keep: 1 };
 const SUMMARIES_DEFAULTS: SummariesConfig = {
-  chunk_size: 8,
-  summarize_after: 30,
+  chunk_size: 10,
+  summarize_after: 100,
   profile_id: "",
-  max_snippets_per_layer: 15,
+  max_snippets_per_layer: 20,
   snippets_per_promotion: 3,
   max_layer_depth: 3,
   strip_patterns: "",
@@ -76,17 +88,17 @@ const SUMMARIES_DEFAULTS: SummariesConfig = {
 
 You are a narrative archivist. Produce a compact, high-density record of <passage_in_question> that continues from <prior_context>. Preserve facts; never invent. Speaker lines are formatted "Name: content".
 
-Output EXACTLY these labeled sections (omit a section only if truly empty). Respect the word budget for each section and the TOTAL budget of 280 words:
+Output EXACTLY these labeled sections (omit a section only if truly empty). Respect the word budget for each section and the TOTAL budget of 310 words:
 
-EVENTS (<=100 words): state-changing beats in order - decisions, revelations, consequences. No atmospheric retelling.
+EVENTS (<=110 words): state-changing beats in order - decisions, revelations, consequences. No atmospheric retelling.
 
-ENVIRONMENT (<=30 words): only decision-relevant details (location, time/lighting, exits, key objects, present people). Omit if unchanged from <prior_context>.
+ENVIRONMENT (<=40 words): only decision-relevant details (location, time/lighting, exits, key objects, present people). Omit if unchanged from <prior_context>.
 
 QUOTES (<=50 words total): 1-3 short verbatim spoken lines that matter later (promises, threats, orders, plans, names, numbers). Name the speaker for every quote (e.g., "Speaker: exact wording"). Copy them character-for-character; never paraphrase inside quotes; no long speeches; no narration.
 
 RELATIONSHIPS & STATE (<=40 words): only new shifts and their causes.
 
-OPEN THREADS (<=35 words): only NEW, CHANGED, or RESOLVED threads since <prior_context>. Do not repeat unchanged threads.
+OPEN THREADS (<=40 words): only NEW, CHANGED, or RESOLVED threads since <prior_context>. Do not repeat unchanged threads.
 
 DEDUPLICATION:
 - Write each fact once, in its most specific section.
@@ -100,7 +112,7 @@ RULES:
 - Never invent; if unsure, omit rather than guess.
 - IGNORE <details> and <summary> blocks only if they contain out-of-character technical data.
 - If nothing new happened, output exactly: [NO SIGNIFICANT CONTENT]
-- TOTAL budget is a hard cap of 280 words. If over, remove detail - never remove exact quotes, proper nouns, numbers, or decisions.
+- TOTAL budget is a hard cap of 310 words. If over, remove detail - never remove exact quotes, proper nouns, numbers, or decisions.
 - Output only the labeled sections; no preamble, no markdown fences, no commentary.`,
   injection_template:
     "[HISTORICAL RECAP, OLDER EVENTS ONLY. This summarizes messages that happened BEFORE the live conversation. The live conversation is the current scene. Use this only for long-term continuity.]\n\n{{summary}}",
@@ -255,11 +267,72 @@ function SummariesDemo() {
   );
 }
 
+/**
+ * Self-playing demo: the Chronicle pipeline — a stable head recap, a
+ * story-time timeline (events stamped by day/gap), and a dynamic tail that
+ * retrieves old events/dossiers with relative ages while the newest messages
+ * stay verbatim below. Decorative: aria-hidden, pure CSS keyframes
+ * (transform/opacity only; reduced-motion shows the final state).
+ */
+function ChronicleDemo() {
+  return (
+    <div className="memory-demo">
+      <div className="memory-demo-stage memory-chronicle" aria-hidden="true">
+        <div className="demo-chronicle-head">
+          <span className="demo-chronicle-time">CURRENT STORY TIME: Day 12, evening</span>
+          <span className="demo-chronicle-badge">exact</span>
+        </div>
+        <div className="demo-chronicle-row">
+          <span className="demo-chronicle-label">head recap</span>
+          <span className="demo-chronicle-card is-head">
+            [Day 7, morning] Mira steals the silver key…
+          </span>
+        </div>
+        <div className="demo-chronicle-timeline">
+          <span className="demo-chronicle-node demo-node-a">
+            <span className="demo-chronicle-dot" />
+            Day 7 · key stolen
+          </span>
+          <span className="demo-chronicle-node demo-node-b">
+            <span className="demo-chronicle-dot" />
+            Day 10 · promise made
+          </span>
+          <span className="demo-chronicle-node demo-node-c">
+            <span className="demo-chronicle-dot" />
+            Day 12 · current scene
+          </span>
+        </div>
+        <span className="demo-divider" />
+        <div className="demo-chronicle-tail">
+          <span className="demo-chronicle-label">retrieved tail</span>
+          <div className="demo-chronicle-chips">
+            <span className="demo-chronicle-chip demo-chip-a">event · ~5 days ago</span>
+            <span className="demo-chronicle-chip demo-chip-b">dossier · Mira</span>
+            <span className="demo-chronicle-chip demo-chip-c">raw fallback</span>
+          </div>
+        </div>
+        <div className="demo-live">
+          <span className="demo-msg demo-kept" style={{ width: "58%" }} />
+          <span className="demo-msg demo-kept" style={{ width: "70%" }} />
+          <span className="demo-tag">verbatim</span>
+        </div>
+      </div>
+      <p className="caption muted">
+        How it works — the tracker (or a soft clock) stamps story time; background extraction stores
+        recaps, atomic events, and dossiers. Recent recaps stay in a stable head block, while old
+        events and dossiers are retrieved into a dynamic tail with relative ages — and old
+        time-of-day details never leak into the current scene.
+      </p>
+    </div>
+  );
+}
+
 /** Chooses how long chats stay within the model's context window. */
 export default function MemoryStrategyPanel() {
   const [strategy, setStrategy] = useState<StrategyId>("trim");
   const [trim, setTrim] = useState<TrimConfig>(TRIM_DEFAULTS);
   const [summaries, setSummaries] = useState<SummariesConfig>(SUMMARIES_DEFAULTS);
+  const [chronicle, setChronicle] = useState<ChronicleConfig>(() => normalizeChronicleConfig({}));
   /** Raw memory_config as loaded — unknown strategies and keys survive a save. */
   const [rawConfig, setRawConfig] = useState<Record<string, unknown>>({});
   /** Connection profiles for the summarizer-profile select. */
@@ -288,7 +361,11 @@ export default function MemoryStrategyPanel() {
     setLoadError(null);
     getSettings()
       .then((settings) => {
-        if (settings.memory_strategy === "trim" || settings.memory_strategy === "summaries") {
+        if (
+          settings.memory_strategy === "trim" ||
+          settings.memory_strategy === "summaries" ||
+          settings.memory_strategy === "chronicle"
+        ) {
           setStrategy(settings.memory_strategy);
         }
         const raw = isRecord(settings.memory_config) ? settings.memory_config : {};
@@ -340,6 +417,7 @@ export default function MemoryStrategyPanel() {
           ),
           mark_summarized: readBool(summariesRaw, "mark_summarized", false),
         });
+        setChronicle(normalizeChronicleConfig(raw.chronicle));
       })
       .catch((err: unknown) => {
         // Not silently swallowed: saving over unwritten defaults would PUT
@@ -440,6 +518,26 @@ export default function MemoryStrategyPanel() {
       summariesStored.injection_template = summariesCurrent.injection_template;
       summariesStored.mark_summarized = summariesCurrent.mark_summarized;
       config.summaries = summariesStored;
+      const chronicleCurrent = chronicle;
+      config.chronicle = {
+        ...chronicleCurrent,
+        extraction_system_prompt:
+          chronicleCurrent.extraction_system_prompt.trim() === ""
+            ? CHRONICLE_DEFAULTS.extraction_system_prompt
+            : chronicleCurrent.extraction_system_prompt,
+        extraction_user_prompt:
+          chronicleCurrent.extraction_user_prompt.trim() === ""
+            ? CHRONICLE_DEFAULTS.extraction_user_prompt
+            : chronicleCurrent.extraction_user_prompt,
+        head_template:
+          chronicleCurrent.head_template.trim() === ""
+            ? CHRONICLE_DEFAULTS.head_template
+            : chronicleCurrent.head_template,
+        embedding_model:
+          chronicleCurrent.embedding_model.trim() === ""
+            ? CHRONICLE_DEFAULTS.embedding_model
+            : chronicleCurrent.embedding_model,
+      };
       const saved = await putSettings({ memory_strategy: strategy, memory_config: config });
       // Refresh the raw snapshot from the response so a later save merges
       // over fresh server state, not the one loaded at mount.
@@ -466,6 +564,11 @@ export default function MemoryStrategyPanel() {
   const editSummaries = (patch: Partial<SummariesConfig>): void => {
     setNote(null);
     setSummaries((current) => ({ ...current, ...patch }));
+  };
+
+  const editChronicle = (patch: Partial<ChronicleConfig>): void => {
+    setNote(null);
+    setChronicle((current) => ({ ...current, ...patch }));
   };
 
   return (
@@ -567,7 +670,7 @@ export default function MemoryStrategyPanel() {
                   </div>
                 </section>
               </motion.div>
-            ) : (
+            ) : strategy === "summaries" ? (
               <motion.div
                 className="set-stack"
                 key="summaries"
@@ -788,6 +891,22 @@ export default function MemoryStrategyPanel() {
                     </div>
                   </div>
                 </section>
+              </motion.div>
+            ) : (
+              <motion.div
+                className="set-stack"
+                key="chronicle"
+                variants={riseVariants(app)}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+              >
+                <ChronicleDemo />
+                <ChronicleSettings
+                  config={chronicle}
+                  profiles={profiles}
+                  onChange={editChronicle}
+                />
               </motion.div>
             )}
           </Presence>

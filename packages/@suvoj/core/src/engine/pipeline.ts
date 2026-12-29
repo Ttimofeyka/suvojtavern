@@ -13,6 +13,7 @@ import type { LorebookRunResult } from "./lorebook";
 import { runLorebook } from "./lorebook";
 import type { MacroContext } from "./macros";
 import { getMemoryStrategy, type MemorySummary, registerMemoryStrategy } from "./memory";
+import { chronicleStrategy } from "./memory/chronicle";
 import { summariesStrategy } from "./memory/summaries";
 import { trimStrategy } from "./memory/trim";
 import type { GenerationType, Preset } from "./preset";
@@ -65,6 +66,8 @@ export interface PromptContext {
   lorebook: LorebookRunResult | null;
   /** Summary block produced by a memory strategy (rendered before the live history). */
   summary?: MemorySummary;
+  /** Dynamic memory tail produced by a memory strategy (rendered after live history). */
+  memoryTail?: MemorySummary;
   /**
    * Active generation type for ST `injection_trigger` gating. Undefined →
    * `normal`; a prompt whose non-empty trigger list omits the active type is
@@ -85,6 +88,10 @@ export interface PromptContext {
   macros: MacroContext;
   /** Server-injected summarizer for the summaries memory strategy. */
   summarizeFn?: (rangeText: string) => Promise<string>;
+  /** Server-injected query-embedding bridge for Chronicle retrieval. */
+  embedQueryFn?: (text: string) => Promise<Float32Array | null>;
+  /** Effective embedding model id resolved by the server. */
+  embeddingModel?: string;
   rng: () => number;
   repos: Repositories;
   /**
@@ -177,10 +184,14 @@ const memoryStage: PipelineStage = {
       config: settings.config,
       summaries: ctx.repos.summaries,
       summarizeFn: ctx.summarizeFn,
+      repos: ctx.repos,
+      embedQueryFn: ctx.embedQueryFn,
+      embeddingModel: ctx.embeddingModel,
       rng: ctx.rng,
     });
     ctx.history = result.history;
     ctx.summary = result.summary;
+    ctx.memoryTail = result.tail;
   },
 };
 
@@ -281,9 +292,11 @@ export async function runPipeline(ctx: PromptContext): Promise<void> {
 // Built-in memory strategies (registry lives in ./memory).
 registerMemoryStrategy(trimStrategy);
 registerMemoryStrategy(summariesStrategy);
+registerMemoryStrategy(chronicleStrategy);
 
 /** Re-registers the built-in memory strategies (after a test reset). */
 export function registerBuiltinMemoryStrategies(): void {
   registerMemoryStrategy(trimStrategy);
   registerMemoryStrategy(summariesStrategy);
+  registerMemoryStrategy(chronicleStrategy);
 }

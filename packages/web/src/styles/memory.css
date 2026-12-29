@@ -6,7 +6,7 @@
  * Memory strategy panel (Settings → Memory) — MemoryStrategyPanel.tsx.
  *
  * Panel-specific additions to the settings vocabulary in views.css
- * (strategy cards, settings rows, steppers) plus the two self-playing
+ * (strategy cards, settings rows, steppers) plus the three self-playing
  * strategy demos.
  *
  * Demo keyframes animate transform/opacity ONLY, so the global
@@ -49,10 +49,11 @@
  * choreography plays out, and the stage fades out again so the loop
  * restarts without a visible snap. Children use the same duration so they
  * stay in sync; timing lives in each keyframe's percentages, never in
- * animation-delay. Trim runs an 8s cycle; the layered demo takes 11s —
- * marking, chunking, and the promotion each need room to read. Both cycle
- * lengths derive from --motion-scale, so "subtle" quickens the loop (and
- * "off" neutralizes the animations outright, see below).
+ * animation-delay. Trim runs an 8s cycle; the layered demo takes 11s;
+ * Chronicle takes 12s — extraction, story-time stamps, and retrieval each
+ * need room to read. All cycle lengths derive from --motion-scale, so
+ * "subtle" quickens the loop (and "off" neutralizes the animations outright,
+ * see below).
  */
 
 .memory-demo {
@@ -314,6 +315,163 @@
   letter-spacing: var(--ls-badge);
 }
 
+/* --- Demo: chronicle ---------------------------------------------------------------------------------------- */
+
+.memory-chronicle {
+  --demo-cycle: calc(12s * var(--motion-scale));
+}
+
+.demo-chronicle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.demo-chronicle-time {
+  color: var(--accent);
+  font-size: var(--fs-badge);
+  font-weight: var(--fw-badge);
+  letter-spacing: var(--ls-badge);
+}
+
+.demo-chronicle-badge {
+  flex: none;
+  padding: 0 7px;
+  border: var(--hairline);
+  border-radius: var(--radius-full);
+  color: var(--fg-muted);
+  font-size: var(--fs-badge);
+  font-weight: var(--fw-micro);
+  line-height: 16px;
+}
+
+.demo-chronicle-row,
+.demo-chronicle-tail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.demo-chronicle-label {
+  flex: none;
+  width: 58px;
+  color: var(--fg-faint);
+  font-size: var(--fs-badge);
+  font-weight: var(--fw-micro);
+  letter-spacing: var(--ls-badge);
+}
+
+.demo-chronicle-card {
+  display: block;
+  min-width: 0;
+  height: 17px;
+  padding: 0 9px;
+  border: var(--hairline);
+  border-radius: var(--radius-full);
+  font-size: var(--fs-badge);
+  font-weight: var(--fw-micro);
+  line-height: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.demo-chronicle-card.is-head {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--fg);
+}
+
+.demo-chronicle-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0 2px 4px;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.demo-chronicle-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: var(--fs-badge);
+  line-height: 14px;
+}
+
+.demo-chronicle-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--accent) 65%, transparent);
+}
+
+.demo-chronicle-chips {
+  display: flex;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+}
+
+.demo-chronicle-chip {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 17px;
+  padding: 0 7px;
+  border: var(--hairline);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg-muted);
+  font-size: var(--fs-badge);
+  font-weight: var(--fw-micro);
+  line-height: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Base poster (reduced motion) shows the finished timeline and tail; the
+   gated keyframes replay their entrance without relying on animation-delay. */
+:root:not([data-motion="off"]) .memory-chronicle .demo-chronicle-time {
+  animation: mem-chronicle-time var(--demo-cycle) var(--ease-in-out) infinite;
+}
+
+:root:not([data-motion="off"]) .memory-chronicle .demo-chronicle-badge {
+  animation: mem-chronicle-badge var(--demo-cycle) var(--ease-in-out) infinite;
+}
+
+:root:not([data-motion="off"]) .memory-chronicle .demo-chronicle-card.is-head {
+  animation: mem-chronicle-head var(--demo-cycle) var(--ease-in-out) infinite;
+}
+
+:root:not([data-motion="off"]) .memory-chronicle .demo-node-a {
+  animation: mem-chronicle-node-a var(--demo-cycle) var(--ease-in-out) infinite;
+}
+
+:root:not([data-motion="off"]) .memory-chronicle .demo-node-b {
+  animation: mem-chronicle-node-b var(--demo-cycle) var(--ease-in-out) infinite;
+}
+
+:root:not([data-motion="off"]) .memory-chronicle .demo-node-c {
+  animation: mem-chronicle-node-c var(--demo-cycle) var(--ease-in-out) infinite;
+}
+
+:root:not([data-motion="off"]) .memory-chronicle .demo-chip-a {
+  animation: mem-chronicle-chip-a var(--demo-cycle) var(--ease-in-out) infinite;
+}
+
+:root:not([data-motion="off"]) .memory-chronicle .demo-chip-b {
+  animation: mem-chronicle-chip-b var(--demo-cycle) var(--ease-in-out) infinite;
+}
+
+:root:not([data-motion="off"]) .memory-chronicle .demo-chip-c {
+  animation: mem-chronicle-chip-c var(--demo-cycle) var(--ease-in-out) infinite;
+}
+
 /* --- Demo keyframes --------------------------------------------------------------------------------------------- */
 
 /* Stage seam: fade the whole demo out at the loop end, back in at the start. */
@@ -524,5 +682,140 @@
   46%,
   100% {
     opacity: 1;
+  }
+}
+
+/* Chronicle demo: story time locks in first, the head recap settles, timeline
+   nodes stamp one after another, then retrieved memory chips surface into the
+   dynamic tail while the live messages stay put. */
+
+@keyframes mem-chronicle-time {
+  0%,
+  4% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  10%,
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mem-chronicle-badge {
+  0%,
+  12% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+
+  18%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mem-chronicle-head {
+  0%,
+  10% {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+
+  18%,
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mem-chronicle-node-a {
+  0%,
+  18% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+
+  26%,
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mem-chronicle-node-b {
+  0%,
+  26% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+
+  34%,
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mem-chronicle-node-c {
+  0%,
+  34% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+
+  42% {
+    opacity: 1;
+    transform: translateX(0) scale(1.04);
+  }
+
+  46%,
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes mem-chronicle-chip-a {
+  0%,
+  48% {
+    opacity: 0;
+    transform: translateY(7px) scale(0.94);
+  }
+
+  56%,
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mem-chronicle-chip-b {
+  0%,
+  55% {
+    opacity: 0;
+    transform: translateY(7px) scale(0.94);
+  }
+
+  63%,
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mem-chronicle-chip-c {
+  0%,
+  62% {
+    opacity: 0;
+    transform: translateY(7px) scale(0.94);
+  }
+
+  70%,
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }

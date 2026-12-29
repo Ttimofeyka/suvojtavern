@@ -65,6 +65,19 @@ export function resolveTrackerProfile(repos: Repos, profileId?: string): Profile
 }
 
 /**
+ * The dedicated embedding connection profile for Chronicle. Unlike the
+ * summarizer/tracker resolvers there is NO fallback to the default chat
+ * profile: embeddings are opt-in and a profile without an explicit
+ * `embedding_profile_id` keeps retrieval on the FTS/importance fallback.
+ */
+export function resolveEmbeddingProfile(repos: Repos, profileId?: string): Profile | null {
+  if (profileId === undefined || profileId === "") {
+    return null;
+  }
+  return repos.profiles.get(profileId);
+}
+
+/**
  * The connection profile the character-description generator runs through:
  * the character-generation config's `profile_id` when it still matches a
  * live profile, else the default profile, else the first listed, else `null`

@@ -21,6 +21,8 @@ export const CORE_NAME = "@suvoj/core";
  * "@suvoj/core"`.
  */
 export * as characterGeneration from "./character-generation";
+export * as chronicle from "./chronicle";
+export * from "./chronicle";
 export * from "./db/database";
 export { type Migration, runMigrations } from "./db/migrate";
 export { migrations } from "./db/migrations";

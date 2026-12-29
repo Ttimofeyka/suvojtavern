@@ -5,6 +5,7 @@
 export * from "./character-generation";
 export * from "./characters";
 export * from "./chats";
+export * from "./chronicle";
 export * from "./kv";
 export * from "./lorebook-generation";
 export * from "./lorebooks";

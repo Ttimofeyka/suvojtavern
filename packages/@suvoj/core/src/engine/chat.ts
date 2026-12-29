@@ -54,6 +54,10 @@ export interface PrepareGenerationInput {
   sampling?: Sampling;
   /** Gateway-backed summarizer for the summaries memory strategy. */
   summarizeFn?: (rangeText: string) => Promise<string>;
+  /** Server-injected query-embedding bridge for Chronicle retrieval. */
+  embedQueryFn?: (text: string) => Promise<Float32Array | null>;
+  /** Effective embedding model id resolved by the server. */
+  embeddingModel?: string;
   /**
    * Extra `{{ui:<key>}}` values merged OVER the preset's own control values.
    * Plugin-contributed controls (phase 3) arrive under namespaced keys
@@ -77,6 +81,7 @@ export interface PreparedGeneration {
   /** Lorebook activations + `commitTurn` (sticky bookkeeping). */
   lorebook: LorebookRunResult | null;
   summary?: MemorySummary;
+  memoryTail?: MemorySummary;
 }
 
 /**
@@ -221,6 +226,8 @@ export async function prepareGeneration(
     replacedSeq,
     macros,
     summarizeFn: input.summarizeFn,
+    embedQueryFn: input.embedQueryFn,
+    embeddingModel: input.embeddingModel,
     rng: input.rng ?? Math.random,
     repos,
     options: {
@@ -241,5 +248,6 @@ export async function prepareGeneration(
     budget: result.budget,
     lorebook: result.lorebook,
     summary: result.summary,
+    memoryTail: result.memoryTail,
   };
 }

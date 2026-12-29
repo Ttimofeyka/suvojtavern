@@ -9,6 +9,11 @@ import { schemaToExample } from "./schema-to-example";
 describe("schemaToExample", () => {
   it("produces the expected nested example from the default schema", () => {
     expect(schemaToExample(DEFAULT_TRACKER_SCHEMA)).toEqual({
+      story_time:
+        "Relative story time label, e.g. 'Day 12, evening'. Phases advance morning -> afternoon -> evening -> night -> next day's morning; never go from night back to morning of the same day. Copy previous unless the scene shows time passing; never invent exact dates; absolute dates only when the prose explicitly states them.",
+      time_since_last:
+        "Gap since the previous snapshot, e.g. 'same evening', '~2 hours', '3 days'.",
+      time_confidence: "exact",
       location: "Specific scene location with increasing specificity",
       characters: [
         {
