@@ -650,7 +650,10 @@ export const chronicleStrategy: MemoryStrategy = {
     const allowedLive = Math.max(0, Math.min(liveBudget, budget - memoryTokens));
     let start = 0;
     let keptLiveTokens = finalLiveTokens;
-    while (start < finalLive.length && keptLiveTokens > allowedLive) {
+    // Keep at least the newest live message: trimming the entire live window
+    // would drop the current turn from the prompt.
+    const maxDrop = Math.max(0, finalLive.length - 1);
+    while (start < maxDrop && keptLiveTokens > allowedLive) {
       keptLiveTokens -= finalLiveCosts[start] ?? 0;
       start += 1;
     }

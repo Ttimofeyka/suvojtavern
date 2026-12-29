@@ -479,6 +479,50 @@ describe("Chronicle routes", () => {
     expect(repos.chronicle.listRecaps(chatId)).toEqual([]);
   });
 
+  it("cancels an in-flight rebuild when the chat is deleted", async () => {
+    let releaseExtraction = (): void => {};
+    const extractionGate = new Promise<void>((resolve) => {
+      releaseExtraction = resolve;
+    });
+    let markExtractionStarted = (): void => {};
+    const extractionStarted = new Promise<void>((resolve) => {
+      markExtractionStarted = resolve;
+    });
+    const { app, repos, chatId } = await setup({
+      extractionGate,
+      onExtractionStarted: markExtractionStarted,
+    });
+    repos.settings.set("memory_strategy", "chronicle");
+    repos.settings.set("memory_config", {
+      chronicle: {
+        extraction_window_size: 5,
+        extract_min_messages: 5,
+        retry_attempts: 0,
+      },
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const start = await app.request(
+        `/api/chats/${chatId}/chronicle/rebuild`,
+        jsonInit("POST", { action: "start" }),
+      );
+      expect(start.status).toBe(200);
+      await extractionStarted;
+      const del = await app.request(`/api/chats/${chatId}`, { method: "DELETE" });
+      expect(del.status).toBe(200);
+      releaseExtraction();
+      await Bun.sleep(50);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      releaseExtraction();
+    }
+  });
+
   it("defers swiped/regenerated window re-extraction until the next user turn", async () => {
     const { app, repos, chatId, bodies } = await setup();
     repos.settings.set("memory_strategy", "chronicle");

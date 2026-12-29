@@ -27,6 +27,17 @@ interface RebuildJob {
   controller: AbortController;
 }
 
+/** Per-chat active rebuild managers, so chat deletion can cancel work. */
+const activeManagers = new Map<string, ChronicleRebuildManager>();
+
+/** Cancels an in-flight rebuild for a chat, if any (called before chat delete). */
+export function cancelChronicleRebuild(chatId: string): void {
+  const manager = activeManagers.get(chatId);
+  if (manager) {
+    manager.cancel(chatId);
+  }
+}
+
 /**
  * Per-app manual Chronicle rebuild jobs. Each chat has at most one job; its
  * status/progress is persisted in `chronicle_state` so a polled GET sees the
@@ -41,6 +52,17 @@ export class ChronicleRebuildManager {
     private readonly repos: Repos,
     private readonly gateway: Gateway,
   ) {}
+
+  private chatExists(chatId: string): boolean {
+    return this.repos.chats.get(chatId) !== null;
+  }
+
+  private clearJob(chatId: string): void {
+    this.jobs.delete(chatId);
+    if (activeManagers.get(chatId) === this) {
+      activeManagers.delete(chatId);
+    }
+  }
 
   status(chatId: string): ChronicleRebuildStatus {
     const state = this.repos.chronicle.getState(chatId);
@@ -62,6 +84,7 @@ export class ChronicleRebuildManager {
       controller: new AbortController(),
     };
     this.jobs.set(chatId, job);
+    activeManagers.set(chatId, this);
     const estimate = estimateChronicleRebuild(this.repos, chatId, config);
     const progress: Record<string, unknown> = {
       phase: "running",
@@ -131,12 +154,14 @@ export class ChronicleRebuildManager {
       for (const resolve of waiters) {
         resolve();
       }
-      this.jobs.delete(chatId);
+      this.clearJob(chatId);
     }
-    this.repos.chronicle.updateState(chatId, {
-      rebuild_status: "idle",
-      rebuild_progress: null,
-    });
+    if (this.chatExists(chatId)) {
+      this.repos.chronicle.updateState(chatId, {
+        rebuild_status: "idle",
+        rebuild_progress: null,
+      });
+    }
     return this.status(chatId);
   }
 
@@ -168,9 +193,17 @@ export class ChronicleRebuildManager {
         if (job.cancelled) {
           return;
         }
+        if (!this.chatExists(chatId)) {
+          this.clearJob(chatId);
+          return;
+        }
         if (job.paused) {
           await this.waitWhilePaused(job);
           if (job.cancelled) {
+            return;
+          }
+          if (!this.chatExists(chatId)) {
+            this.clearJob(chatId);
             return;
           }
         }
@@ -193,6 +226,10 @@ export class ChronicleRebuildManager {
             }
           }
         }
+        if (!this.chatExists(chatId)) {
+          this.clearJob(chatId);
+          return;
+        }
         this.repos.chronicle.updateState(chatId, {
           rebuild_status: "running",
           rebuild_progress: {
@@ -213,6 +250,19 @@ export class ChronicleRebuildManager {
           return;
         }
         if (!result) {
+          if (!this.chatExists(chatId)) {
+            this.clearJob(chatId);
+            return;
+          }
+          // A window edited/deleted/swiped in flight returns null without
+          // recording a failure. Recompute windows and keep going instead of
+          // failing the whole rebuild.
+          const failed = this.repos.chronicle
+            .listFailures(chatId)
+            .some((row) => row.seq_from === window.seq_from && row.seq_to === window.seq_to);
+          if (!failed) {
+            continue;
+          }
           this.repos.chronicle.updateState(chatId, {
             rebuild_status: "failed",
             rebuild_progress: {
@@ -225,7 +275,7 @@ export class ChronicleRebuildManager {
               finished_at: new Date().toISOString(),
             },
           });
-          this.jobs.delete(chatId);
+          this.clearJob(chatId);
           return;
         }
         completed += 1;
@@ -242,6 +292,10 @@ export class ChronicleRebuildManager {
       if (job.cancelled) {
         return;
       }
+      if (!this.chatExists(chatId)) {
+        this.clearJob(chatId);
+        return;
+      }
       this.repos.chronicle.updateState(chatId, {
         rebuild_status: "idle",
         rebuild_progress: {
@@ -254,9 +308,13 @@ export class ChronicleRebuildManager {
           finished_at: new Date().toISOString(),
         },
       });
-      this.jobs.delete(chatId);
+      this.clearJob(chatId);
     } catch (err) {
       if (job.cancelled) {
+        return;
+      }
+      if (!this.chatExists(chatId)) {
+        this.clearJob(chatId);
         return;
       }
       this.repos.chronicle.updateState(chatId, {
@@ -267,7 +325,7 @@ export class ChronicleRebuildManager {
           finished_at: new Date().toISOString(),
         },
       });
-      this.jobs.delete(chatId);
+      this.clearJob(chatId);
     }
   }
 }

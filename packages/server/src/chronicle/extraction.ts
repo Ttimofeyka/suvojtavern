@@ -403,7 +403,24 @@ export async function extractChronicleWindow(
   }
 
   const allowedKinds = new Set(config.dossier_kinds);
-  const dossierPatches = parsed.dossier_patches.filter((patch) => allowedKinds.has(patch.kind));
+  const dossierPatches = parsed.dossier_patches
+    .filter((patch) => allowedKinds.has(patch.kind))
+    .map((patch) => ({
+      ...patch,
+      operations: patch.operations.map((operation) =>
+        operation.op === "remove"
+          ? operation
+          : {
+              ...operation,
+              // Clamp dossier evidence to this window just like event source
+              // seqs, so hallucinated/out-of-range seqs cannot become
+              // permanent unprunable evidence.
+              source_seqs: (operation.source_seqs ?? []).filter(
+                (seq) => seq >= window.seq_from && seq <= window.seq_to,
+              ),
+            },
+      ),
+    }));
   const normalizedEvents = normalizeExtractedEvents(parsed.events, {
     seqFrom: window.seq_from,
     seqTo: window.seq_to,

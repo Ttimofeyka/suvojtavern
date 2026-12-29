@@ -425,6 +425,35 @@ describe("migrateTrackerDefaults", () => {
     expect(stored?.injection).toMatchObject({ role: "system" });
     db.close();
   });
+
+  it("upgrades a version-5 config with the story-time tracker defaults", () => {
+    const db = seededDb();
+    const repos = createRepositories(db);
+    repos.settings.set(tracker.TRACKER_CONFIG_KEY, {
+      enabled: true,
+      system_prompt: "OLD PROMPT",
+      schema_presets: {
+        default: {
+          name: "Default",
+          schema: { type: "object", properties: { location: { type: "string" } } },
+          html: "<div>old</div>",
+          css: "",
+          parts: { count: 1, fields: {} },
+        },
+      },
+    });
+    repos.settings.set(TRACKER_DEFAULTS_VERSION_KEY, 5);
+    expect(migrateTrackerDefaults(db)).toBe("updated");
+    const stored = repos.settings.get<{
+      system_prompt: string;
+      schema_presets: { default: { schema: { properties?: Record<string, unknown> } } };
+    }>(tracker.TRACKER_CONFIG_KEY);
+    expect(stored?.system_prompt).toBe(tracker.DEFAULT_TRACKER_SYSTEM_PROMPT);
+    expect(stored?.schema_presets.default.schema.properties?.story_time).toBeDefined();
+    expect(stored?.schema_presets.default.schema.properties?.time_confidence).toBeDefined();
+    expect(repos.settings.get(TRACKER_DEFAULTS_VERSION_KEY)).toBe(TRACKER_DEFAULTS_VERSION);
+    db.close();
+  });
 });
 
 /** Every non-marker id is a lowercase slug — never a UUID-like string. */

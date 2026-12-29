@@ -76,7 +76,7 @@ const SUMMARIES_DEFAULTS: SummariesConfig = {
   chunk_size: 10,
   summarize_after: 100,
   profile_id: "",
-  max_snippets_per_layer: 20,
+  max_snippets_per_layer: 15,
   snippets_per_promotion: 3,
   max_layer_depth: 3,
   strip_patterns: "",

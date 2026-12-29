@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pencil, RotateCcw, Search, Trash2, TriangleAlert } from "../../components/ui/icons";
 import type {
   ChronicleDossierDto,
@@ -48,16 +48,27 @@ export default function ChroniclePanel(props: ChroniclePanelProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [expandedDossier, setExpandedDossier] = useState<string | null>(null);
+  const chatIdRef = useRef(props.chatId);
+  chatIdRef.current = props.chatId;
 
   const load = useCallback(async (): Promise<void> => {
+    const requestedChatId = props.chatId;
     setError(null);
     try {
-      const next = await getChronicle(props.chatId);
+      const next = await getChronicle(requestedChatId);
+      if (chatIdRef.current !== requestedChatId) {
+        return;
+      }
       setData(next);
     } catch (err) {
+      if (chatIdRef.current !== requestedChatId) {
+        return;
+      }
       setError(err instanceof Error ? err.message : "Failed to load Chronicle data");
     } finally {
-      setLoading(false);
+      if (chatIdRef.current === requestedChatId) {
+        setLoading(false);
+      }
     }
   }, [props.chatId]);
 

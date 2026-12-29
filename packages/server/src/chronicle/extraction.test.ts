@@ -392,6 +392,32 @@ describe("Chronicle extraction service", () => {
     expect(repos.chronicle.listDossiersNeedingEmbedding(chatId, "embed-model", 2)).toHaveLength(1);
   });
 
+  it("drops out-of-window dossier evidence seqs while keeping in-window refs", async () => {
+    const config = chronicleConfigSchema.parse({
+      extraction_window_size: 5,
+      extract_min_messages: 5,
+      retry_attempts: 0,
+    });
+    const response = JSON.stringify({
+      events: [],
+      recap: "Mira appears.",
+      dossier_patches: [
+        {
+          kind: "npc",
+          name: "Mira",
+          operations: [{ op: "add", fact: "Mira is a guard.", source_seqs: [1, 999] }],
+        },
+      ],
+    });
+    const { gateway } = makeGateway([response]);
+    await processChroniclePending(repos, gateway, chatId, config, {
+      fullOnly: false,
+      ignoreWarmup: true,
+    });
+    const facts = repos.chronicle.listDossiers(chatId)[0]?.facts ?? [];
+    expect(facts[0]?.source_seqs).toEqual([1]);
+  });
+
   it("reports waiting status and estimates only uncovered tokens", () => {
     const config = chronicleConfigSchema.parse({
       extraction_window_size: 5,

@@ -38,6 +38,12 @@ function legacyConfig(): Record<string, unknown> {
 }
 
 describe("migration 020 (summary budget 310)", () => {
+  it("ships the 310-word prompt as the current default", () => {
+    expect(newDefaults.user_prompt).toContain("TOTAL budget of 310 words");
+    expect(newDefaults.user_prompt).toContain("EVENTS (<=110 words)");
+    expect(newDefaults.user_prompt).not.toContain("TOTAL budget of 280 words");
+  });
+
   it("records migration 20 in schema_migrations", () => {
     const db = openDatabase(":memory:");
     runMigrations(db, migrations);

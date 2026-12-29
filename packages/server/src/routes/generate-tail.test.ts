@@ -126,9 +126,9 @@ async function setup(): Promise<{
   const characterId = repos.characters.create({ name: "Aria", first_mes: "Hello!" }).id;
   const chatRes = await app.request("/api/chats", jsonInit("POST", { character_id: characterId }));
   const chatId = ((await chatRes.json()) as { chat: { id: string } }).chat.id;
-  // first_mes + 37 user messages + reply = 39 rows: with summarize_after 30
-  // and chunk_size 8, exactly one full chunk (seqs 1–8) is pending.
-  for (let i = 1; i <= 37; i++) {
+  // first_mes + 108 user messages + reply = 110 rows: with summarize_after
+  // 100 and chunk_size 10, exactly one full chunk (seqs 1–10) is pending.
+  for (let i = 1; i <= 108; i++) {
     await app.request(
       `/api/chats/${chatId}/messages`,
       jsonInit("POST", { role: "user", content: `Message ${i}` }),
@@ -231,7 +231,7 @@ describe("post-response tail concurrency", () => {
       jsonInit("POST", { character_id: characterId }),
     );
     const chatId = ((await chatRes.json()) as { chat: { id: string } }).chat.id;
-    for (let i = 1; i <= 37; i++) {
+    for (let i = 1; i <= 108; i++) {
       await app.request(
         `/api/chats/${chatId}/messages`,
         jsonInit("POST", { role: "user", content: `Message ${i}` }),

@@ -6,6 +6,7 @@ import type { Character, Chat, Persona } from "@suvoj/core";
 import { Hono } from "hono";
 import { z } from "zod";
 import { cancelChronicleBackground } from "../chronicle/background";
+import { cancelChronicleRebuild } from "../chronicle/rebuild";
 import type { RouteDeps } from "../routes-deps";
 import { badRequest, parseJsonBody } from "../routes-deps";
 import { insertGreeting } from "./chats-greeting";
@@ -193,8 +194,10 @@ export function chatsRoutes(deps: RouteDeps): Hono {
 
   app.delete("/api/chats/:id", (c) => {
     const chatId = c.req.param("id");
-    // Stop any detached Chronicle pass before the chat's rows disappear.
+    // Stop any detached Chronicle pass and manual rebuild before the chat's
+    // rows disappear.
     cancelChronicleBackground(chatId);
+    cancelChronicleRebuild(chatId);
     if (!deps.repos.chats.delete(chatId)) {
       return c.json({ error: "chat not found" }, 404);
     }

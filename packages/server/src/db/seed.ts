@@ -46,7 +46,7 @@ const BUILTIN_PRESET_VERSION_KEY = "builtin_preset_version";
  * tracker config is a settings blob, not part of the preset, so a preset
  * version bump cannot reach it — this gate drives {@link migrateTrackerDefaults}.
  */
-export const TRACKER_DEFAULTS_VERSION = 5;
+export const TRACKER_DEFAULTS_VERSION = 6;
 /** Settings key holding the tracker-defaults revision last applied. */
 export const TRACKER_DEFAULTS_VERSION_KEY = "tracker_defaults_version";
 

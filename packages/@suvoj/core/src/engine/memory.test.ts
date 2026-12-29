@@ -95,8 +95,8 @@ describe("memory strategies", () => {
       // The authoritative default-shape guard: the two prompt defaults
       // are spec-exact and must not drift silently.
       expect(parsed).toEqual({
-        chunk_size: 8,
-        summarize_after: 30,
+        chunk_size: 10,
+        summarize_after: 100,
         max_snippets_per_layer: 15,
         snippets_per_promotion: 3,
         max_layer_depth: 3,
@@ -109,17 +109,17 @@ describe("memory strategies", () => {
 
 You are a narrative archivist. Produce a compact, high-density record of <passage_in_question> that continues from <prior_context>. Preserve facts; never invent. Speaker lines are formatted "Name: content".
 
-Output EXACTLY these labeled sections (omit a section only if truly empty). Respect the word budget for each section and the TOTAL budget of 280 words:
+Output EXACTLY these labeled sections (omit a section only if truly empty). Respect the word budget for each section and the TOTAL budget of 310 words:
 
-EVENTS (<=100 words): state-changing beats in order - decisions, revelations, consequences. No atmospheric retelling.
+EVENTS (<=110 words): state-changing beats in order - decisions, revelations, consequences. No atmospheric retelling.
 
-ENVIRONMENT (<=30 words): only decision-relevant details (location, time/lighting, exits, key objects, present people). Omit if unchanged from <prior_context>.
+ENVIRONMENT (<=40 words): only decision-relevant details (location, time/lighting, exits, key objects, present people). Omit if unchanged from <prior_context>.
 
 QUOTES (<=50 words total): 1-3 short verbatim spoken lines that matter later (promises, threats, orders, plans, names, numbers). Name the speaker for every quote (e.g., "Speaker: exact wording"). Copy them character-for-character; never paraphrase inside quotes; no long speeches; no narration.
 
 RELATIONSHIPS & STATE (<=40 words): only new shifts and their causes.
 
-OPEN THREADS (<=35 words): only NEW, CHANGED, or RESOLVED threads since <prior_context>. Do not repeat unchanged threads.
+OPEN THREADS (<=40 words): only NEW, CHANGED, or RESOLVED threads since <prior_context>. Do not repeat unchanged threads.
 
 DEDUPLICATION:
 - Write each fact once, in its most specific section.
@@ -133,7 +133,7 @@ RULES:
 - Never invent; if unsure, omit rather than guess.
 - IGNORE <details> and <summary> blocks only if they contain out-of-character technical data.
 - If nothing new happened, output exactly: [NO SIGNIFICANT CONTENT]
-- TOTAL budget is a hard cap of 280 words. If over, remove detail - never remove exact quotes, proper nouns, numbers, or decisions.
+- TOTAL budget is a hard cap of 310 words. If over, remove detail - never remove exact quotes, proper nouns, numbers, or decisions.
 - Output only the labeled sections; no preamble, no markdown fences, no commentary.`,
         injection_template: DEFAULT_INJECTION_TEMPLATE,
         mark_summarized: false,

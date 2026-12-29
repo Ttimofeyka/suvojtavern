@@ -93,17 +93,17 @@ async function seedChat(userMessages = 8): Promise<string> {
 
 describe("chat summaries", () => {
   it("summarizes uncovered messages (partial chunk included), then finds nothing new to cover", async () => {
-    const chatId = await seedChat(32);
+    const chatId = await seedChat(102);
     const res = await app.request(`/api/chats/${chatId}/summarize`, { method: "POST", body: "{}" });
     expect(res.status).toBe(200);
     const created = (await res.json()) as SummaryRow[];
     expect(created.length).toBeGreaterThanOrEqual(1);
     const first = created[0];
     expect(first?.seq_from).toBe(1); // covers the oldest messages
-    // 33 messages (first_mes + 32), defaults chunk_size 8 / summarize_after 30:
+    // 103 messages (first_mes + 102), defaults chunk_size 10 / summarize_after 100:
     // only 3 candidates — a partial chunk the manual route still covers.
     expect(created.length).toBe(1);
-    expect(first?.seq_to).toBe(3); // newest 30 stay uncovered
+    expect(first?.seq_to).toBe(3); // newest 100 stay uncovered
     expect(first?.summary).toBe("Summary of events.");
     expect(repos.summaries.list(chatId).length).toBe(created.length);
 
@@ -123,7 +123,7 @@ describe("chat summaries", () => {
   it("honors the global memory settings like generation would", async () => {
     const chatId = await seedChat();
     // Global strategy + config (Settings page): summaries with
-    // summarize_after 4 instead of the schema default 30 — POST /summarize
+    // summarize_after 4 instead of the schema default 100 — POST /summarize
     // must resolve the config the same way prepareGeneration does.
     repos.settings.set("memory_strategy", "summaries");
     repos.settings.set("memory_config", { summaries: { summarize_after: 4 } });
@@ -141,11 +141,11 @@ describe("chat summaries", () => {
   });
 
   it("keeps the oldest message via the summary block after a manual summarize", async () => {
-    // Exactly 31 active messages (first_mes + 30): with the defaults
-    // (chunk_size 8, summarize_after 30) the manual route covers the lone
+    // Exactly 101 active messages (first_mes + 100): with the defaults
+    // (chunk_size 10, summarize_after 100) the manual route covers the lone
     // candidate as a summary row 1..1 — the frontier then equals the
     // history's first seq.
-    const chatId = await seedChat(30);
+    const chatId = await seedChat(100);
     const res = await app.request(`/api/chats/${chatId}/summarize`, { method: "POST", body: "{}" });
     expect(res.status).toBe(200);
     const created = (await res.json()) as SummaryRow[];
@@ -364,7 +364,7 @@ describe("uncoveredChunks", () => {
     const chunks = uncoveredChunks(history, [summary(1, 2)], config({ chunk_size: 6 }), {
       fullOnly: true,
     });
-    // Defaults: summarize_after 30 → no candidates at all.
+    // Defaults: summarize_after 100 → no candidates at all.
     expect(chunks).toEqual([]);
     const tighter = uncoveredChunks(
       history,

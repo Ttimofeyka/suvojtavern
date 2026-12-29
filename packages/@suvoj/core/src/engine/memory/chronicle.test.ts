@@ -259,10 +259,33 @@ describe("chronicle memory strategy", () => {
     expect(result.summary?.text).toContain("Old recap covering the first twenty messages.");
     expect(result.tail?.text).toContain("CURRENT STORY TIME:");
     expect(result.history.every((message) => message.seq >= 21)).toBe(true);
+    expect(result.history.length).toBeGreaterThan(0);
     const memoryTokens =
       countTokens(result.summary?.text ?? "") + countTokens(result.tail?.text ?? "");
     expect(
       memoryTokens + result.history.reduce((sum, m) => sum + countTokens(m.content) + 4, 0),
     ).toBeLessThanOrEqual(1000);
+  });
+
+  it("keeps the newest live message even when it alone exceeds the live budget", async () => {
+    const character = repos.characters.create({ name: "Second Hero" });
+    const secondChat = repos.chats.create({ character_id: character.id });
+    repos.messages.insertMessage(secondChat.id, {
+      role: "user",
+      content: "important current turn ".repeat(80),
+    });
+    const history = repos.messages.listActive(secondChat.id);
+    const result = await chronicleStrategy.apply(history, 1000, {
+      chatId: secondChat.id,
+      config: baseConfig({
+        live_budget_tokens: 50,
+        memory_budget_tokens: 500,
+        raw_fallback_enabled: false,
+      }),
+      summaries: repos.summaries,
+      repos,
+    });
+    expect(result.history.map((message) => message.seq)).toEqual([1]);
+    expect(result.history[0]?.content).toContain("important current turn");
   });
 });

@@ -185,8 +185,8 @@ describe("global memory settings", () => {
     expect(result.preset.settings.memory.strategy).toBe("summaries");
     const defaults = summariesConfigSchema.parse({});
     expect(summariesConfigSchema.parse(result.preset.settings.memory.config)).toEqual({
-      chunk_size: 8,
-      summarize_after: 30,
+      chunk_size: 10,
+      summarize_after: 100,
       max_snippets_per_layer: 15,
       snippets_per_promotion: 3,
       max_layer_depth: 3,

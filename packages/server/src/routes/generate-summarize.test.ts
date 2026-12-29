@@ -112,9 +112,9 @@ describe("POST /api/chats/:id/generate (post-response summarization)", () => {
   });
 
   it("summarizes a full pending chunk after the reply, before done", async () => {
-    // first_mes + 37 user messages + reply = 39: with the defaults
-    // (chunk_size 8, summarize_after 30) exactly one full chunk is pending.
-    const { app, repos, bodies, chatId } = await setup(37);
+    // first_mes + 108 user messages + reply = 110: with the defaults
+    // (chunk_size 10, summarize_after 100) exactly one full chunk is pending.
+    const { app, repos, bodies, chatId } = await setup(108);
     repos.settings.set("tracker_config", { enabled: true });
 
     const res = await app.request(`/api/chats/${chatId}/generate`, jsonInit("POST", {}));
@@ -130,7 +130,7 @@ describe("POST /api/chats/:id/generate (post-response summarization)", () => {
 
     // One generation call + one summarization call (templated system/user
     // pair, oldest chunk first) + one after_reply tracker call; a level-0 row
-    // now covers messages 1–8. The two tail calls run CONCURRENTLY, so the
+    // now covers messages 1–10. The two tail calls run CONCURRENTLY, so the
     // summarization body is located by its own system prompt rather than by
     // index — the completion order is not part of the contract.
     expect(bodies).toHaveLength(3);
@@ -152,7 +152,7 @@ describe("POST /api/chats/:id/generate (post-response summarization)", () => {
     expect(summarizeMessages[1]?.content).toContain("Aria: Hello!");
     const rows = repos.summaries.list(chatId);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ level: 0, seq_from: 1, seq_to: 8, summary: "Hi" });
+    expect(rows[0]).toMatchObject({ level: 0, seq_from: 1, seq_to: 10, summary: "Hi" });
   });
 
   it("caps the post-response catch-up at 8 chunks, catching up over turns", async () => {
@@ -182,9 +182,9 @@ describe("POST /api/chats/:id/generate (post-response summarization)", () => {
   });
 
   it("makes no summarization call when only a partial chunk is pending", async () => {
-    // first_mes + 29 user messages + reply = 31: only ONE candidate message
-    // — a partial chunk no call is worth.
-    const { app, repos, bodies, chatId } = await setup(29);
+    // first_mes + 107 user messages + reply = 109: newest 100 stay verbatim,
+    // leaving 9 candidates — a partial chunk no call is worth.
+    const { app, repos, bodies, chatId } = await setup(107);
 
     const res = await app.request(`/api/chats/${chatId}/generate`, jsonInit("POST", {}));
     expect(res.status).toBe(200);
@@ -240,7 +240,7 @@ describe("POST /api/chats/:id/generate (post-response summarization)", () => {
   });
 
   it("keeps the stream alive when summarization fails", async () => {
-    const { app, repos, bodies, chatId } = await setup(37, (call) =>
+    const { app, repos, bodies, chatId } = await setup(108, (call) =>
       // The summarization call fails with a non-retryable 401.
       call === 1
         ? sse()
@@ -263,7 +263,7 @@ describe("POST /api/chats/:id/generate (post-response summarization)", () => {
   });
 
   it("routes the summarizer through the config's profile_id", async () => {
-    const { app, repos, bodies, chatId } = await setup(37);
+    const { app, repos, bodies, chatId } = await setup(108);
     // The setup's seeded default stays the ACTIVE (chat) profile; only the
     // summarizer follows its own config `profile_id`.
     const sum = repos.profiles.create({
@@ -287,7 +287,7 @@ describe("POST /api/chats/:id/generate (post-response summarization)", () => {
   });
 
   it("defaults the summarizer to the default profile, never the active one", async () => {
-    const { app, repos, bodies, chatId } = await setup(37);
+    const { app, repos, bodies, chatId } = await setup(108);
     // A second, explicitly ACTIVE profile: the setup's default stays the
     // DEFAULT one the summarizer falls back to.
     const active = repos.profiles.create({
@@ -395,12 +395,12 @@ describe("summaries prompting, markers, and layer promotion (manual route)", () 
   });
 
   it("stores a no-content marker row verbatim: covered, never injected, never re-summarized", async () => {
-    const { app, repos, bodies, chatId } = await setup(37, (call) =>
+    const { app, repos, bodies, chatId } = await setup(108, (call) =>
       call === 1 ? sseText("[NO SIGNIFICANT CONTENT]") : sse(),
     );
 
-    // One full chunk (seqs 1–8) whose model answer is the marker: the row
-    // is still stored so the frontier advances past the chunk.
+    // The 9 oldest candidates (seqs 1–9) whose model answer is the marker:
+    // the row is still stored so the frontier advances past the chunk.
     const res = await app.request(`/api/chats/${chatId}/summarize`, jsonInit("POST", {}));
     expect(res.status).toBe(200);
     const created = (await res.json()) as { summary: string }[];
@@ -411,7 +411,7 @@ describe("summaries prompting, markers, and layer promotion (manual route)", () 
     expect(rows[0]).toMatchObject({
       level: 0,
       seq_from: 1,
-      seq_to: 8,
+      seq_to: 9,
       summary: "[NO SIGNIFICANT CONTENT]",
     });
 
