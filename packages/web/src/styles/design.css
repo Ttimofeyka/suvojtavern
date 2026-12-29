@@ -53,6 +53,7 @@
    keeps turning. */
 :root[data-motion="off"] .skeleton::after,
 :root[data-motion="off"] .live-dot,
+:root[data-motion="off"] .profile-active-dot,
 :root[data-motion="off"] .live-cursor::after,
 :root[data-motion="off"] .memory-demo * {
   animation: none;

@@ -51,6 +51,7 @@ import {
   BookMarked as LucideBookMarked,
   BookOpen as LucideBookOpen,
   Bot as LucideBot,
+  Brain as LucideBrain,
   Cable as LucideCable,
   Check as LucideCheck,
   ChevronDown as LucideChevronDown,
@@ -60,16 +61,20 @@ import {
   CircleAlert as LucideCircleAlert,
   CircleCheck as LucideCircleCheck,
   Copy as LucideCopy,
+  Cpu as LucideCpu,
   Crosshair as LucideCrosshair,
   Database as LucideDatabase,
   Download as LucideDownload,
   Drama as LucideDrama,
   ExternalLink as LucideExternalLink,
+  Eye as LucideEye,
   EyeOff as LucideEyeOff,
   Feather as LucideFeather,
   FileImage as LucideFileImage,
   FileJson as LucideFileJson,
+  Gauge as LucideGauge,
   GitFork as LucideGitFork,
+  Globe as LucideGlobe,
   GripVertical as LucideGripVertical,
   type LucideIcon,
   Image as LucideImage,
@@ -100,7 +105,9 @@ import {
   RotateCcw as LucideRotateCcw,
   Search as LucideSearch,
   Send as LucideSend,
+  Server as LucideServer,
   Settings as LucideSettings,
+  ShieldCheck as LucideShieldCheck,
   SlidersHorizontal as LucideSlidersHorizontal,
   Sparkles as LucideSparkles,
   Square as LucideSquare,
@@ -110,11 +117,13 @@ import {
   Tag as LucideTag,
   Trash2 as LucideTrash2,
   TriangleAlert as LucideTriangleAlert,
+  Unplug as LucideUnplug,
   Upload as LucideUpload,
   User as LucideUser,
   Users as LucideUsers,
   WandSparkles as LucideWandSparkles,
   X as LucideX,
+  Zap as LucideZap,
 } from "lucide-react";
 import type { ReactElement } from "react";
 
@@ -139,6 +148,7 @@ export const ArrowUpRight = withDefaults(LucideArrowUpRight);
 export const Bot = withDefaults(LucideBot);
 export const BookMarked = withDefaults(LucideBookMarked);
 export const BookOpen = withDefaults(LucideBookOpen);
+export const Brain = withDefaults(LucideBrain);
 export const Cable = withDefaults(LucideCable);
 export const Check = withDefaults(LucideCheck);
 export const ChevronDown = withDefaults(LucideChevronDown);
@@ -148,16 +158,20 @@ export const ChevronUp = withDefaults(LucideChevronUp);
 export const CircleAlert = withDefaults(LucideCircleAlert);
 export const CircleCheck = withDefaults(LucideCircleCheck);
 export const Copy = withDefaults(LucideCopy);
+export const Cpu = withDefaults(LucideCpu);
 export const Crosshair = withDefaults(LucideCrosshair);
 export const Database = withDefaults(LucideDatabase);
 export const Download = withDefaults(LucideDownload);
 export const Drama = withDefaults(LucideDrama);
 export const ExternalLink = withDefaults(LucideExternalLink);
+export const Eye = withDefaults(LucideEye);
 export const EyeOff = withDefaults(LucideEyeOff);
 export const Feather = withDefaults(LucideFeather);
 export const FileImage = withDefaults(LucideFileImage);
 export const FileJson = withDefaults(LucideFileJson);
+export const Gauge = withDefaults(LucideGauge);
 export const GitFork = withDefaults(LucideGitFork);
+export const Globe = withDefaults(LucideGlobe);
 export const GripVertical = withDefaults(LucideGripVertical);
 export const Image = withDefaults(LucideImage);
 export const Info = withDefaults(LucideInfo);
@@ -186,7 +200,9 @@ export const Regex = withDefaults(LucideRegex);
 export const RotateCcw = withDefaults(LucideRotateCcw);
 export const Search = withDefaults(LucideSearch);
 export const Send = withDefaults(LucideSend);
+export const Server = withDefaults(LucideServer);
 export const Settings = withDefaults(LucideSettings);
+export const ShieldCheck = withDefaults(LucideShieldCheck);
 export const SlidersHorizontal = withDefaults(LucideSlidersHorizontal);
 export const Sparkles = withDefaults(LucideSparkles);
 export const Square = withDefaults(LucideSquare);
@@ -196,8 +212,10 @@ export const Sun = withDefaults(LucideSun);
 export const Tag = withDefaults(LucideTag);
 export const Trash2 = withDefaults(LucideTrash2);
 export const TriangleAlert = withDefaults(LucideTriangleAlert);
+export const Unplug = withDefaults(LucideUnplug);
 export const Upload = withDefaults(LucideUpload);
 export const User = withDefaults(LucideUser);
 export const Users = withDefaults(LucideUsers);
 export const WandSparkles = withDefaults(LucideWandSparkles);
 export const X = withDefaults(LucideX);
+export const Zap = withDefaults(LucideZap);
