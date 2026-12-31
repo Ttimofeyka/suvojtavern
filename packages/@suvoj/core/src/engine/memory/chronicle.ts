@@ -613,10 +613,11 @@ export const chronicleStrategy: MemoryStrategy = {
     }
 
     // Coverage invariant: never hide a message unless its recap window is
-    // actually represented in the prompt (head recap, a rendered event from
-    // that window, or a raw excerpt containing it). Overflow can drop the
-    // head block or batching can leave a window out of the head; messages of
-    // unrepresented windows return to the live history instead of vanishing.
+    // actually represented in the prompt (head recap or a rendered event from
+    // that window) or the message itself is rendered as a raw fallback
+    // excerpt. Overflow can drop the head block or batching can leave a window
+    // out of the head; messages of unrepresented windows return to the live
+    // history instead of vanishing.
     const representedRecapIds = new Set<string>();
     for (const recap of components.headRecaps) {
       representedRecapIds.add(recap.id);
@@ -626,21 +627,18 @@ export const chronicleStrategy: MemoryStrategy = {
         representedRecapIds.add(windowId);
       }
     }
-    for (const seq of components.rawSeqs) {
-      const recap = recaps.find((row) => row.seq_from <= seq && seq <= row.seq_to);
-      if (recap) {
-        representedRecapIds.add(recap.id);
+    const rawSeqs = new Set(components.rawSeqs);
+    const finalLive = history.filter((message) => {
+      if (rawSeqs.has(message.seq)) {
+        return false;
       }
-    }
-    const finalLive = history.filter(
-      (message) =>
-        !recaps.some(
-          (recap) =>
-            representedRecapIds.has(recap.id) &&
-            recap.seq_from <= message.seq &&
-            message.seq <= recap.seq_to,
-        ),
-    );
+      return !recaps.some(
+        (recap) =>
+          representedRecapIds.has(recap.id) &&
+          recap.seq_from <= message.seq &&
+          message.seq <= recap.seq_to,
+      );
+    });
     const finalLiveCosts = finalLive.map(messageTokens);
     const finalLiveTokens = finalLiveCosts.reduce((sum, value) => sum + value, 0);
 

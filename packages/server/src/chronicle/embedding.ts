@@ -80,9 +80,10 @@ export function makeEmbedTextsFn(
     if (texts.length === 0) {
       return [];
     }
-    const inputs = callOpts?.query
-      ? texts.map((text) => `${ctx.instruction}\n${text}`)
-      : [...texts];
+    const inputs =
+      callOpts?.query && ctx.instruction.trim() !== ""
+        ? texts.map((text) => `${ctx.instruction}\n${text}`)
+        : [...texts];
     try {
       const resolved = await endpoint();
       const vectors = await gateway.embeddings(inputs, {

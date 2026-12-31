@@ -23,6 +23,7 @@ import {
   chronicleStateSchema,
   type DossierFact,
   type DossierPatchInput,
+  dossierFactSchema,
   dossierInputSchema,
   eventInputSchema,
   type RecapInput,
@@ -179,14 +180,15 @@ function toEvent(row: EventRow): ChronicleEvent {
 
 function toDossier(row: DossierRow): ChronicleDossier {
   const parsedFacts = parseJsonOr<unknown>(row.facts, []);
-  const facts = Array.isArray(parsedFacts)
-    ? parsedFacts.filter(
-        (fact): fact is DossierFact =>
-          typeof fact === "object" &&
-          fact !== null &&
-          typeof (fact as { fact?: unknown }).fact === "string",
-      )
-    : [];
+  const facts: DossierFact[] = [];
+  if (Array.isArray(parsedFacts)) {
+    for (const rawFact of parsedFacts) {
+      const parsed = dossierFactSchema.safeParse(rawFact);
+      if (parsed.success) {
+        facts.push(parsed.data);
+      }
+    }
+  }
   return chronicleDossierSchema.parse({
     id: row.id,
     chat_id: row.chat_id,
@@ -209,14 +211,25 @@ function toDossier(row: DossierRow): ChronicleDossier {
 }
 
 function toState(row: StateRow): ChronicleState {
+  const rebuildStatus =
+    row.rebuild_status === "running" ||
+    row.rebuild_status === "paused" ||
+    row.rebuild_status === "failed"
+      ? row.rebuild_status
+      : "idle";
+  let rebuildProgress: Record<string, unknown> | null = null;
+  if (row.rebuild_progress) {
+    const parsed = parseJson<unknown>(row.rebuild_progress);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      rebuildProgress = parsed as Record<string, unknown>;
+    }
+  }
   return chronicleStateSchema.parse({
     chat_id: row.chat_id,
     last_processed_seq: row.last_processed_seq,
-    soft_clock: row.soft_clock ? parseJsonOr<unknown>(row.soft_clock, null) : null,
-    rebuild_status: row.rebuild_status,
-    rebuild_progress: row.rebuild_progress
-      ? parseJson<Record<string, unknown>>(row.rebuild_progress)
-      : null,
+    soft_clock: row.soft_clock ? parseSoftClock(parseJson(row.soft_clock)) : null,
+    rebuild_status: rebuildStatus,
+    rebuild_progress: rebuildProgress,
     updated_at: row.updated_at,
   });
 }
@@ -1160,6 +1173,30 @@ export class ChronicleRepository {
     if (commit.replace) {
       const ranges = toRanges([commit.seq_from, commit.seq_to]);
       const { where, params } = intersectingSql(ranges);
+      const replacedRecaps = stmt<RecapRow>(
+        this.db,
+        `SELECT * FROM chronicle_recaps WHERE chat_id = ? AND (${where}) ORDER BY seq_from, rowid`,
+      )
+        .all(chatId, ...params)
+        .map(toRecap);
+      const replacedRecapIds = new Set(replacedRecaps.map((recap) => recap.id));
+      const deletedEvents = new Map<string, EventRow>();
+      for (const row of stmt<EventRow>(
+        this.db,
+        `SELECT * FROM chronicle_events WHERE chat_id = ? AND (${where})`,
+      ).all(chatId, ...params)) {
+        deletedEvents.set(row.id, row);
+      }
+      if (replacedRecapIds.size > 0) {
+        const ids = [...replacedRecapIds];
+        const placeholders = ids.map(() => "?").join(", ");
+        for (const row of stmt<EventRow>(
+          this.db,
+          `SELECT * FROM chronicle_events WHERE chat_id = ? AND window_id IN (${placeholders})`,
+        ).all(chatId, ...ids)) {
+          deletedEvents.set(row.id, row);
+        }
+      }
       stmt(this.db, `DELETE FROM chronicle_recaps WHERE chat_id = ? AND (${where})`).run(
         chatId,
         ...params,
@@ -1171,6 +1208,16 @@ export class ChronicleRepository {
       const invalidated = new Set<number>();
       for (let seq = commit.seq_from; seq <= commit.seq_to; seq++) {
         invalidated.add(seq);
+      }
+      for (const recap of replacedRecaps) {
+        for (let seq = recap.seq_from; seq <= recap.seq_to; seq++) {
+          invalidated.add(seq);
+        }
+      }
+      for (const event of deletedEvents.values()) {
+        for (let seq = event.seq_from; seq <= event.seq_to; seq++) {
+          invalidated.add(seq);
+        }
       }
       this.pruneDossierEvidenceInTx(chatId, invalidated);
     }
@@ -1248,7 +1295,17 @@ export class ChronicleRepository {
       soft_clock?: SoftClock | null;
     } = {};
     if (commit.last_processed_seq !== undefined) {
-      statePatch.last_processed_seq = commit.last_processed_seq;
+      const maxRecap = stmt<{ max_seq: number | null }>(
+        this.db,
+        "SELECT MAX(seq_to) AS max_seq FROM chronicle_recaps WHERE chat_id = ?",
+      ).get(chatId);
+      const maxCovered = maxRecap?.max_seq ?? null;
+      statePatch.last_processed_seq =
+        maxCovered === null
+          ? commit.last_processed_seq
+          : commit.last_processed_seq === null
+            ? maxCovered
+            : Math.max(commit.last_processed_seq, maxCovered);
     }
     if (commit.soft_clock !== undefined) {
       statePatch.soft_clock = commit.soft_clock;
@@ -1326,13 +1383,24 @@ export class ChronicleRepository {
       )
         .all(chatId, ...params)
         .map(toRecap);
-      const intersectingEvents = stmt<EventRow>(
+      const deletedEvents = new Map<string, EventRow>();
+      for (const row of stmt<EventRow>(
         this.db,
         `SELECT * FROM chronicle_events WHERE chat_id = ? AND (${where})`,
-      )
-        .all(chatId, ...params)
-        .map(toEvent);
-      const deletedEventIds = new Set(intersectingEvents.map((event) => event.id));
+      ).all(chatId, ...params)) {
+        deletedEvents.set(row.id, row);
+      }
+      const deletedRecapIds = deletedRecaps.map((recap) => recap.id);
+      if (deletedRecapIds.length > 0) {
+        const placeholders = deletedRecapIds.map(() => "?").join(", ");
+        for (const row of stmt<EventRow>(
+          this.db,
+          `SELECT * FROM chronicle_events WHERE chat_id = ? AND window_id IN (${placeholders})`,
+        ).all(chatId, ...deletedRecapIds)) {
+          deletedEvents.set(row.id, row);
+        }
+      }
+      const deletedEventIds = new Set(deletedEvents.keys());
       if (deletedRecaps.length > 0) {
         stmt(this.db, `DELETE FROM chronicle_recaps WHERE chat_id = ? AND (${where})`).run(
           chatId,
@@ -1344,6 +1412,16 @@ export class ChronicleRepository {
         ...params,
       );
       const invalidated = new Set(seqs);
+      for (const recap of deletedRecaps) {
+        for (let seq = recap.seq_from; seq <= recap.seq_to; seq++) {
+          invalidated.add(seq);
+        }
+      }
+      for (const event of deletedEvents.values()) {
+        for (let seq = event.seq_from; seq <= event.seq_to; seq++) {
+          invalidated.add(seq);
+        }
+      }
       this.pruneDossierEvidenceInTx(chatId, invalidated);
       const touchedDossiers = this.listDossiers(chatId);
       const minSeq = Math.min(...seqs);

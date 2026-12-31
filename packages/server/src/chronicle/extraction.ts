@@ -414,10 +414,13 @@ export async function extractChronicleWindow(
               ...operation,
               // Clamp dossier evidence to this window just like event source
               // seqs, so hallucinated/out-of-range seqs cannot become
-              // permanent unprunable evidence.
+              // permanent unprunable evidence. Model-supplied event ids are
+              // discarded here; applyDossierPatches derives them from the
+              // in-window source seqs after the events are created.
               source_seqs: (operation.source_seqs ?? []).filter(
                 (seq) => seq >= window.seq_from && seq <= window.seq_to,
               ),
+              source_event_ids: [],
             },
       ),
     }));
@@ -474,14 +477,15 @@ export async function extractChronicleWindow(
   }
 
   const state = repos.chronicle.getState(chatId);
-  const softClock = nextSoftClock(
-    window.seq_to,
-    config,
-    state,
-    timeRange.to.label,
-    timeRange.to.confidence,
-    { repos, chatId },
-  );
+  // Re-extracting an older window must not rewind the persisted soft clock.
+  const storedSoftSeq = state?.soft_clock?.last_seq;
+  const advanceSoftClock = typeof storedSoftSeq !== "number" || window.seq_to >= storedSoftSeq;
+  const softClock = advanceSoftClock
+    ? nextSoftClock(window.seq_to, config, state, timeRange.to.label, timeRange.to.confidence, {
+        repos,
+        chatId,
+      })
+    : undefined;
   const lastProcessed =
     state?.last_processed_seq === null || state?.last_processed_seq === undefined
       ? window.seq_to
@@ -606,9 +610,21 @@ export async function regenerateChronicleWindow(
   opts?: ChronicleExtractionOpts,
 ): Promise<ChronicleWindowCommitResult | null> {
   return withChronicleChatLock(chatId, async () => {
+    // A regenerated range that overlaps existing recap windows replaces those
+    // whole windows; widen to their bounds so coverage outside the requested
+    // range is never dropped.
+    let seqFrom = range.seq_from;
+    let seqTo = range.seq_to;
+    for (const recap of repos.chronicle.listIntersectingRecaps(chatId, [
+      range.seq_from,
+      range.seq_to,
+    ])) {
+      seqFrom = Math.min(seqFrom, recap.seq_from);
+      seqTo = Math.max(seqTo, recap.seq_to);
+    }
     const messages = repos.messages
       .listActive(chatId)
-      .filter((message) => message.seq >= range.seq_from && message.seq <= range.seq_to);
+      .filter((message) => message.seq >= seqFrom && message.seq <= seqTo);
     if (messages.length === 0) {
       return null;
     }

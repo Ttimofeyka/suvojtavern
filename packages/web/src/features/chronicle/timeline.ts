@@ -9,7 +9,7 @@ export function dayKey(label: string | null | undefined): string {
   if (!label) {
     return "Time unknown";
   }
-  const match = /Day\s+(\d+)/i.exec(label);
+  const match = /\bDay\s+(\d+)\b/i.exec(label);
   return match?.[1] ? `Day ${match[1]}` : label;
 }
 

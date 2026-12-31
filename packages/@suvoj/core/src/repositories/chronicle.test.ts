@@ -5,6 +5,7 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, it } from "bun:test";
 import { encodeVector } from "../chronicle/vector";
+import { stmt } from "../db/sql";
 import { createTestDb } from "../test-utils";
 import { ftsQueryFromText } from "./chronicle";
 import { invalidateChronicleCoverage } from "./chronicle-cascade";
@@ -162,6 +163,62 @@ describe("ChronicleRepository", () => {
     repos.chronicle.deleteAllByChat(chatId);
     expect(repos.chronicle.listDossiers(chatId)).toEqual([]);
     expect(repos.chronicle.getState(chatId)).toBeNull();
+  });
+
+  it("invalidates the whole dropped recap window, including cascaded events and evidence", () => {
+    const committed = repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 4,
+      recap: { recap: "old", time_label: "Day 1" },
+      events: [
+        { seq_from: 1, seq_to: 1, summary: "Early event", content_hash: "early" },
+        { seq_from: 2, seq_to: 3, summary: "Middle event", content_hash: "middle" },
+      ],
+      dossierPatches: [
+        {
+          kind: "npc",
+          name: "Mira",
+          operations: [
+            { op: "add", fact: "Mira did early thing.", source_seqs: [1] },
+            { op: "add", fact: "Mira did middle thing.", source_seqs: [2] },
+          ],
+        },
+      ],
+    });
+    const eventIds = committed.events.map((event) => event.id);
+    const deleted = repos.chronicle.invalidateRanges(chatId, [2]);
+    expect(repos.chronicle.listRecaps(chatId)).toEqual([]);
+    expect(repos.chronicle.listEvents(chatId)).toEqual([]);
+    expect(new Set(deleted.deletedEventIds)).toEqual(new Set(eventIds));
+    expect(repos.chronicle.listDossiers(chatId)).toEqual([]);
+  });
+
+  it("degrades malformed state and dossier JSON columns instead of throwing", () => {
+    repos.chronicle.updateState(chatId, { last_processed_seq: 1 });
+    stmt(db, "UPDATE chronicle_state SET soft_clock = ?, rebuild_status = ? WHERE chat_id = ?").run(
+      '{"minutes_elapsed":-1,"confidence":"nonsense"}',
+      "bogus",
+      chatId,
+    );
+    const state = repos.chronicle.getState(chatId);
+    expect(state?.soft_clock).toBeNull();
+    expect(state?.rebuild_status).toBe("idle");
+
+    const dossier = repos.chronicle.createDossier(chatId, {
+      kind: "npc",
+      name: "Mira",
+      summary: "guard",
+    });
+    stmt(db, "UPDATE chronicle_dossiers SET facts = ? WHERE id = ?").run(
+      JSON.stringify([
+        { fact: "Mira is a guard.", status: "nonsense" },
+        { fact: "Mira carries a key.", status: "active", source_seqs: [1] },
+      ]),
+      dossier.id,
+    );
+    const loaded = repos.chronicle.getDossier(dossier.id);
+    expect(loaded?.facts.map((fact) => fact.fact)).toEqual(["Mira carries a key."]);
+    expect(loaded?.facts[0]?.source_seqs).toEqual([1]);
   });
 
   it("prunes dossier facts sourced from replaced windows during regenerate", () => {

@@ -72,7 +72,9 @@ export function parseStoryDay(label: string | null | undefined): number | null {
   if (!label) {
     return null;
   }
-  const match = /Day\s+(\d+)/i.exec(label);
+  // Require a word boundary so prose like "Monday 5" / "Holiday 3" is not
+  // mistaken for a canonical `Day N` story label.
+  const match = /\bDay\s+(\d+)\b/i.exec(label);
   if (!match?.[1]) {
     return null;
   }

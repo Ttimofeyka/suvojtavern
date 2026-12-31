@@ -13,6 +13,7 @@ import { bm25Normalized } from "./retrieval";
 import {
   formatSoftClockLabel,
   nextSoftClock,
+  parseStoryDay,
   parseStoryMinutes,
   relativeAgeLabel,
   resolveStoryTime,
@@ -95,6 +96,10 @@ describe("story time resolution", () => {
     expect(relativeAgeLabel("unknown", "Day 1")).toBe("earlier");
     expect(storyGapLabel("Day 1, morning", "Day 4, evening")).toBe("3 days later");
     expect(storyGapLabel("Day 1, night", "Day 2, morning")).toBe("1 day later");
+    expect(parseStoryDay("Day 12, evening")).toBe(12);
+    expect(parseStoryDay("~Day 3, morning")).toBe(3);
+    expect(parseStoryDay("Monday 5")).toBeNull();
+    expect(parseStoryDay("Holiday 3")).toBeNull();
   });
 
   it("uses tracker story_time when enabled and falls back to soft clock when disabled", () => {
@@ -143,6 +148,15 @@ describe("story time resolution", () => {
     const fallback = resolveStoryTime(repos, chat2.id, 1, config);
     expect(fallback.approximate).toBe(true);
     expect(fallback.label.startsWith("~Day")).toBe(true);
+
+    // A prose-ish tracker label whose suffix looks like `day N` is ignored too.
+    repos.trackers.create(chat2.id, {
+      message_id: m2.id,
+      data: { story_time: "Monday 5", time_confidence: "exact" },
+    });
+    const fallback2 = resolveStoryTime(repos, chat2.id, 1, config);
+    expect(fallback2.approximate).toBe(true);
+    expect(fallback2.label.startsWith("~Day")).toBe(true);
 
     const clock = nextSoftClock(
       3,

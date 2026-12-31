@@ -418,6 +418,142 @@ describe("Chronicle extraction service", () => {
     expect(facts[0]?.source_seqs).toEqual([1]);
   });
 
+  it("widens a partial regenerate to the full intersecting recap window", async () => {
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 8,
+      recap: { recap: "Original eight.", time_label: "Day 1" },
+      events: [{ seq_from: 2, seq_to: 2, summary: "Old event", content_hash: "old-event" }],
+      dossierPatches: [
+        {
+          kind: "npc",
+          name: "Mira",
+          operations: [{ op: "add", fact: "Mira was here.", source_seqs: [2] }],
+        },
+      ],
+    });
+    const config = chronicleConfigSchema.parse({
+      extraction_window_size: 5,
+      extract_min_messages: 1,
+      retry_attempts: 0,
+    });
+    const response = JSON.stringify({
+      events: [],
+      recap: "Regenerated window.",
+      dossier_patches: [],
+    });
+    const { gateway } = makeGateway([response]);
+    const result = await regenerateChronicleWindow(repos, gateway, chatId, config, {
+      seq_from: 3,
+      seq_to: 4,
+    });
+    expect(result?.recap.seq_from).toBe(1);
+    expect(result?.recap.seq_to).toBe(8);
+    expect(
+      repos.chronicle.listRecaps(chatId).map((recap) => [recap.seq_from, recap.seq_to]),
+    ).toEqual([[1, 8]]);
+    expect(repos.chronicle.listEvents(chatId)).toEqual([]);
+    expect(repos.chronicle.listDossiers(chatId)).toEqual([]);
+  });
+
+  it("does not rewind the stored soft clock when re-extracting an older window", async () => {
+    repos.chronicle.updateState(chatId, {
+      soft_clock: {
+        minutes_elapsed: 1020,
+        last_known_label: null,
+        confidence: "approximate",
+        last_seq: 10,
+        scene_transitions: 0,
+      },
+    });
+    const config = chronicleConfigSchema.parse({
+      extraction_window_size: 5,
+      extract_min_messages: 1,
+      retry_attempts: 0,
+      soft_clock_minutes_per_turn: 10,
+    });
+    const response = JSON.stringify({ events: [], recap: "Old window.", dossier_patches: [] });
+    const { gateway } = makeGateway([response]);
+    await regenerateChronicleWindow(repos, gateway, chatId, config, { seq_from: 1, seq_to: 5 });
+    expect(repos.chronicle.getState(chatId)?.soft_clock).toMatchObject({
+      minutes_elapsed: 1020,
+      last_seq: 10,
+    });
+  });
+
+  it("discards model-supplied cross-window dossier source_event_ids", async () => {
+    const other = repos.chronicle.createEvent(chatId, {
+      seq_from: 11,
+      seq_to: 11,
+      summary: "Other window event",
+      content_hash: "other-window",
+    });
+    const response = JSON.stringify({
+      events: [],
+      recap: "Mira appears.",
+      dossier_patches: [
+        {
+          kind: "npc",
+          name: "Mira",
+          operations: [
+            {
+              op: "add",
+              fact: "Mira is a guard.",
+              source_seqs: [1],
+              source_event_ids: [other.id],
+            },
+          ],
+        },
+      ],
+    });
+    const config = chronicleConfigSchema.parse({
+      extraction_window_size: 10,
+      extract_min_messages: 1,
+      retry_attempts: 0,
+    });
+    const { gateway } = makeGateway([response]);
+    await processChroniclePending(repos, gateway, chatId, config, {
+      fullOnly: false,
+      ignoreWarmup: true,
+    });
+    const fact = repos.chronicle.listDossiers(chatId)[0]?.facts[0];
+    expect(fact?.source_seqs).toEqual([1]);
+    expect(fact?.source_event_ids).toEqual([]);
+  });
+
+  it("does not prepend a newline for an empty query embedding instruction", async () => {
+    const db = openDatabase(":memory:");
+    runMigrations(db, migrations);
+    const localRepos = createRepositories(db);
+    const profile = localRepos.profiles.create({
+      name: "Embed",
+      base_url: "https://embed.example",
+      model: "embed-model",
+    });
+    const inputs: unknown[] = [];
+    const fetchImpl = Object.assign(
+      async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as { input?: unknown };
+        inputs.push(body.input);
+        return new Response(JSON.stringify({ data: [{ embedding: [1, 0] }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      { preconnect: () => {} },
+    );
+    const gateway = createGateway({ repos: localRepos, fetchImpl });
+    const config = chronicleConfigSchema.parse({
+      embedding_profile_id: profile.id,
+      embedding_query_instruction: "",
+      embedding_dim: 2,
+    });
+    const embed = makeQueryEmbedFn(localRepos, gateway, config);
+    const vector = await embed?.("hello world");
+    expect(inputs).toEqual([["hello world"]]);
+    expect(vector).toEqual(new Float32Array([1, 0]));
+  });
+
   it("reports waiting status and estimates only uncovered tokens", () => {
     const config = chronicleConfigSchema.parse({
       extraction_window_size: 5,

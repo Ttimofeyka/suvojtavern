@@ -325,6 +325,24 @@ describe("Chronicle routes", () => {
     expect(cancelBody.status).toBe("idle");
   });
 
+  it("reconciles an orphaned running rebuild status after restart", async () => {
+    const { app, repos, chatId } = await setup();
+    repos.chronicle.updateState(chatId, {
+      rebuild_status: "running",
+      rebuild_progress: { phase: "running", completed_windows: 1 },
+    });
+    const res = await app.request(`/api/chats/${chatId}/chronicle/status`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      status: string;
+      progress: { phase?: string; interrupted?: boolean } | null;
+    };
+    expect(body.status).toBe("idle");
+    expect(body.progress?.phase).toBe("interrupted");
+    expect(body.progress?.interrupted).toBe(true);
+    expect(repos.chronicle.getState(chatId)?.rebuild_status).toBe("idle");
+  });
+
   it("runs background extraction detached from the reply stream", async () => {
     const { app, repos, chatId, bodies } = await setup();
     repos.settings.set("memory_strategy", "chronicle");

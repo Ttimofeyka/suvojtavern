@@ -232,6 +232,55 @@ describe("chronicle memory strategy", () => {
     expect(result.history.some((message) => message.seq >= 11 && message.seq <= 15)).toBe(true);
   });
 
+  it("keeps a batched-out window's unexcerpted messages in live history when raw fallback fires", async () => {
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 10,
+      recap: { recap: "Window one.", time_label: "Day 1, morning" },
+      events: [],
+      dossierPatches: [],
+    });
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 11,
+      seq_to: 20,
+      recap: { recap: "Window two.", time_label: "Day 2, morning" },
+      events: [],
+      dossierPatches: [],
+    });
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 21,
+      seq_to: 30,
+      recap: { recap: "Window three.", time_label: "Day 3, morning" },
+      events: [],
+      dossierPatches: [],
+    });
+    const history = repos.messages.listActive(chatId);
+    const result = await chronicleStrategy.apply(history, 10000, {
+      chatId,
+      config: baseConfig({
+        head_refresh_windows: 2,
+        raw_fallback_enabled: true,
+        raw_fallback_max_messages: 5,
+        raw_fallback_threshold: 2,
+        live_budget_tokens: 300,
+        memory_budget_tokens: 4000,
+      }),
+      summaries: repos.summaries,
+      repos,
+    });
+    // Window three is batched out of the head. Raw fallback shows only 26-30,
+    // so 21-25 must return to live history rather than disappearing.
+    expect(result.summary?.text).not.toContain("Window three.");
+    expect(result.tail?.text).toContain("#26");
+    const seqs = result.history.map((message) => message.seq);
+    for (const seq of [21, 22, 23, 24, 25]) {
+      expect(seqs).toContain(seq);
+    }
+    for (const seq of [26, 27, 28, 29, 30]) {
+      expect(seqs).not.toContain(seq);
+    }
+  });
+
   it("keeps memory when live history alone exceeds live_budget_tokens", async () => {
     repos.chronicle.commitWindow(chatId, {
       seq_from: 1,

@@ -66,6 +66,28 @@ export class ChronicleRebuildManager {
 
   status(chatId: string): ChronicleRebuildStatus {
     const state = this.repos.chronicle.getState(chatId);
+    // A process restart loses the in-memory job but leaves its persisted
+    // status behind. Reconcile orphaned running/paused rows to idle so the UI
+    // does not poll forever and pause/resume cannot silently do nothing.
+    if (
+      state &&
+      !this.jobs.has(chatId) &&
+      (state.rebuild_status === "running" || state.rebuild_status === "paused")
+    ) {
+      const updated = this.repos.chronicle.updateState(chatId, {
+        rebuild_status: "idle",
+        rebuild_progress: {
+          ...(state.rebuild_progress ?? {}),
+          phase: "interrupted",
+          interrupted: true,
+          finished_at: new Date().toISOString(),
+        },
+      });
+      return {
+        status: updated.rebuild_status,
+        progress: updated.rebuild_progress,
+      };
+    }
     return {
       status: state?.rebuild_status ?? "idle",
       progress: state?.rebuild_progress ?? null,
