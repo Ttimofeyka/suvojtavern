@@ -373,10 +373,7 @@ export default function ChatDisplayPanel() {
 
       <AdvancedSection summary="History, reveal pacing, formatting, colors, and status indicators">
         <section className="set-card">
-          <CardHead
-            title="History"
-            desc="How much of the transcript is kept in the DOM as you scroll."
-          />
+          <CardHead title="History" desc="How many messages to display at once as you scroll." />
           <div className="set-card-body is-flush">
             <div className="set-rows">
               <div className="set-row">
@@ -434,13 +431,13 @@ export default function ChatDisplayPanel() {
         <section className="set-card">
           <CardHead
             title="Swipe gestures"
-            desc="On touch screens, swipe a message sideways to move through its swipes."
+            desc="On touch screens, swipe a message sideways to see alternate replies."
           />
           <div className="set-card-body is-flush">
             <div className="set-rows">
               <label className="set-row switch-row" htmlFor="swipe-gestures">
                 <span className="set-row-main">
-                  <span className="set-row-label">Swipe to change swipes</span>
+                  <span className="set-row-label">Swipe to switch replies</span>
                   <span className="set-row-hint">
                     Swipe a message right-to-left for the next swipe (a new one on the last reply),
                     left-to-right for the previous.

@@ -80,7 +80,8 @@ body,
    amber quoted speech, muted warm gray italics. Surfaces stay close together
    so the transcript reads as one page instead of stacked cards. */
 :root,
-:root[data-theme="tavern"] {
+:root[data-theme="tavern"],
+.palette-preview[data-palette="tavern"] {
   color-scheme: dark;
   --bg: #171614;
   --bg-elev: #1e1c19;
@@ -110,7 +111,8 @@ body,
 
 /* Midnight — cool near-black, neutral. Layered charcoal-blue surfaces,
    hairline structure, a crisp blue accent. */
-:root[data-theme="midnight"] {
+:root[data-theme="midnight"],
+.palette-preview[data-palette="midnight"] {
   color-scheme: dark;
   --bg: #0d0e11;
   --bg-elev: #16181c;
@@ -140,7 +142,8 @@ body,
 
 /* Coffee — warm dark, brown/amber. Precision espresso surfaces with a crisp
    amber accent; warmer than midnight but the same hairline structure. */
-:root[data-theme="coffee"] {
+:root[data-theme="coffee"],
+.palette-preview[data-palette="coffee"] {
   color-scheme: dark;
   --bg: #12100d;
   --bg-elev: #1c1915;
@@ -170,7 +173,8 @@ body,
 
 /* Aurora — cool dark, indigo. Deep indigo surfaces with a restrained
    periwinkle accent; the cool counterpart to coffee's warmth. */
-:root[data-theme="aurora"] {
+:root[data-theme="aurora"],
+.palette-preview[data-palette="aurora"] {
   color-scheme: dark;
   --bg: #0e0f1a;
   --bg-elev: #171827;
@@ -202,7 +206,8 @@ body,
    magenta→cyan wash whose stops stay within a few percent of --bg (see the
    header note on --bg-image) so body copy keeps its contrast. Accent is the
    theme's own soft orchid, kept deliberately away from a generic purple glow. */
-:root[data-theme="nebula"] {
+:root[data-theme="nebula"],
+.palette-preview[data-palette="nebula"] {
   color-scheme: dark;
   --bg: #100f1c;
   --bg-image: radial-gradient(
@@ -239,7 +244,8 @@ body,
 
 /* Daylight — the crisp light: white canvas, cool near-white alternation,
    Notion Blue accent, whisper hairlines. */
-:root[data-theme="daylight"] {
+:root[data-theme="daylight"],
+.palette-preview[data-palette="daylight"] {
   color-scheme: light;
   --bg: #ffffff;
   --bg-elev: #ffffff;
@@ -269,7 +275,8 @@ body,
 
 /* Paper — warm light: cream canvas, paper-white raised surfaces, a deep brown
    accent. Crisper and cooler than the old sepia, with hairline structure. */
-:root[data-theme="paper"] {
+:root[data-theme="paper"],
+.palette-preview[data-palette="paper"] {
   color-scheme: light;
   --bg: #f6f1e6;
   --bg-elev: #fffdf8;
@@ -300,7 +307,8 @@ body,
 /* Mist — cool gray-blue light: overcast canvas, near-white raised surfaces,
    steel blue accent. Calm and low-glare, distinct from daylight (white) and
    paper (cream). */
-:root[data-theme="mist"] {
+:root[data-theme="mist"],
+.palette-preview[data-palette="mist"] {
   color-scheme: light;
   --bg: #eef1f4;
   --bg-elev: #f8fafb;
@@ -331,7 +339,8 @@ body,
 /* Lagoon — gradient light, aqua. Cool aqua-tinted canvas with a teal→sky wash
    whose stops stay within a few percent of --bg so body copy keeps its
    contrast. Accent is a deep teal, distinct from mist's steel blue. */
-:root[data-theme="lagoon"] {
+:root[data-theme="lagoon"],
+.palette-preview[data-palette="lagoon"] {
   color-scheme: light;
   --bg: #ecf3f4;
   --bg-image: radial-gradient(

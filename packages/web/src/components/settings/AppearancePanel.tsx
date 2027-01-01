@@ -4,7 +4,7 @@
 
 import { useAtomValue } from "jotai";
 import { motion } from "motion/react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { INSTANT, useAppMotion } from "../../lib/motion";
 import {
@@ -34,21 +34,6 @@ interface ThemeChoice {
   pluginVars?: Record<string, string>;
   /** The contributing plugin's display name, for the provenance line. */
   pluginName?: string;
-}
-
-/**
- * Fallback for a plugin theme's preview swatch when a token is missing. A
- * theme's vars are validated server-side, but the picker must not render
- * "undefined"; --fg-faint is a theme token that resolves in every palette.
- */
-const SWATCH_FALLBACK = "var(--fg-faint)";
-
-/** Diagonal split preview for a plugin theme, derived from its own vars
- *  (built-ins get their colors from the per-id rules in styles/shell.css). */
-function pluginSwatchBackground(vars: Record<string, string>): string {
-  const bg = vars["--bg"] ?? SWATCH_FALLBACK;
-  const accent = vars["--accent"] ?? SWATCH_FALLBACK;
-  return `linear-gradient(135deg, ${bg} 50%, ${accent} 50%)`;
 }
 
 /** Split choices into the Dark / Light rows the picker renders, preserving order. */
@@ -278,10 +263,7 @@ export default function AppearancePanel() {
   return (
     <div className="set-stack">
       <section className="set-card">
-        <CardHead
-          title="Theme"
-          desc="Choose a palette. Themes contributed by plugins appear here while their plugin is enabled."
-        />
+        <CardHead title="Theme" desc="Select a theme to apply it immediately." />
         <div className="set-card-body">
           {themeGroups.map((group) => (
             <fieldset className="set-theme-fieldset" key={group.label}>
@@ -301,14 +283,16 @@ export default function AppearancePanel() {
                       transition={app.reduce ? INSTANT : app.spring.snappy}
                     >
                       <span
-                        className="theme-swatch"
-                        data-theme-id={item.id}
-                        style={
-                          item.pluginVars
-                            ? { background: pluginSwatchBackground(item.pluginVars) }
-                            : undefined
-                        }
+                        className="palette-preview"
+                        aria-hidden="true"
+                        data-palette={item.id}
+                        style={item.pluginVars as CSSProperties}
                       >
+                        <span />
+                        <span />
+                      </span>
+                      <span className="set-theme-meta">
+                        <span className="set-theme-name">{item.name}</span>
                         {selected && (
                           // Shared-layout check: Motion flies it from the
                           // previously selected swatch to the new one. Under
@@ -323,15 +307,7 @@ export default function AppearancePanel() {
                             <Check size={10} strokeWidth={3.5} />
                           </motion.span>
                         )}
-                      </span>
-                      <span className="set-theme-meta">
-                        <span className="set-theme-name">{item.name}</span>
-                        <span className="set-theme-kind">
-                          {item.kind}
-                          {item.pluginName && (
-                            <span className="set-theme-plugin">{` · from ${item.pluginName}`}</span>
-                          )}
-                        </span>
+                        {item.pluginName && <small>From {item.pluginName}</small>}
                       </span>
                     </motion.button>
                   );
@@ -343,10 +319,7 @@ export default function AppearancePanel() {
       </section>
 
       <section className="set-card">
-        <CardHead
-          title="Reading"
-          desc="How large the conversation reads, and how much it moves. These are the controls most people need."
-        />
+        <CardHead title="Reading" desc="Adjust chat text size and animation intensity." />
         <div className="set-card-body is-flush">
           <FontScaleRow
             label="Chat text"
@@ -366,10 +339,7 @@ export default function AppearancePanel() {
       </section>
 
       <section className="set-card">
-        <CardHead
-          title="Navigation"
-          desc="Where the main navigation sits. The content column fills the rest of the window."
-        />
+        <CardHead title="Navigation" desc="Choose where the main menu appears." />
         <div className="set-card-body is-flush">
           <KnobRow label="Position" labelId="navigation-position-label">
             <Segmented
@@ -428,7 +398,7 @@ export default function AppearancePanel() {
         <section className="set-card">
           <CardHead
             title="Surface"
-            desc="How app chrome and cards are painted. Flat removes shadows; Glass adds translucency; Aero frosts the chrome with the same blur plus saturation, a specular sheen, and a crisper edge — neither touches the message area or the editors."
+            desc="Choose Glass or Aero to adjust blur and transparency. These effects don’t apply to messages or editors."
           />
           <div className="set-card-body is-flush">
             <KnobRow label="Style">

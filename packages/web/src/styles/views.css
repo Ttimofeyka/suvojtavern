@@ -2721,17 +2721,6 @@
   color: var(--accent);
 }
 
-.settings-head-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.settings-desc {
-  color: var(--fg-muted);
-}
-
 /* --- Switches (checkbox styled as a toggle) ------------------------------------------------------------------ */
 
 .switch {
