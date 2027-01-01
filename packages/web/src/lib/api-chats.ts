@@ -66,6 +66,7 @@ export const CHAT_PAGE_SIZE = 50;
 /** Filters and paging accepted by {@link listChats}. */
 export interface ChatListParams {
   characterId?: string;
+  search?: string;
   limit?: number;
   offset?: number;
 }
@@ -124,6 +125,9 @@ export function listChats(params?: ChatListParams): Promise<ChatListPage> {
   const query = new URLSearchParams();
   if (params?.characterId !== undefined) {
     query.set("character_id", params.characterId);
+  }
+  if (params?.search) {
+    query.set("search", params.search);
   }
   query.set("limit", String(params?.limit ?? CHAT_PAGE_SIZE));
   if (params?.offset !== undefined && params.offset > 0) {

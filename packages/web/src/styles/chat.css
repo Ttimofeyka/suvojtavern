@@ -158,6 +158,12 @@
   padding: var(--space-2) var(--space-2) var(--space-1);
 }
 
+.chat-history .search-field {
+  flex: none;
+  min-width: 0;
+  margin: 0 var(--space-2) var(--space-2);
+}
+
 .chat-history-caption {
   font-size: var(--fs-badge);
   font-weight: var(--fw-badge);

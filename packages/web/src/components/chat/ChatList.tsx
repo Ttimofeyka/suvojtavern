@@ -4,9 +4,10 @@
 
 import { useAtomValue } from "jotai";
 import { motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { blobUrl } from "../../lib/api";
-import type { ChatSummaryInfo } from "../../lib/api-chats";
+import { type ChatSummaryInfo, listChats } from "../../lib/api-chats";
+import { mergeChatPages } from "../../lib/chat-paging";
 import { cx } from "../../lib/cx";
 import { INSTANT, useAppMotion } from "../../lib/motion";
 import {
@@ -23,7 +24,7 @@ import {
 import { useMobileChats } from "../../stores/mobile-chats";
 import CharacterListMore from "../characters/CharacterListMore";
 import MobileNavButton from "../MobileNavButton";
-import { ChevronDown, MessageCircle, SquarePen, Trash2 } from "../ui/icons";
+import { ChevronDown, MessageCircle, Search, SquarePen, Trash2 } from "../ui/icons";
 import NewChatModal from "./NewChatModal";
 
 /** How many placeholder group heads the first-load skeleton draws. Mirrors the
@@ -83,6 +84,68 @@ const chatLabel = (chat: ChatSummaryInfo): string => {
   return when === "" ? `with ${chat.character_name}` : `with ${chat.character_name} from ${when}`;
 };
 
+/** Search has its own paging window: replacing chatsAtom would hide the open
+ *  chat's identity and a zero-result query would unmount the sidebar itself. */
+function useChatSearch(search: string, chats: ChatSummaryInfo[]) {
+  // A store refresh (send/delete) replaces the first row. Appending a page or
+  // retaining a search hit on open leaves it intact, preserving search depth.
+  const newest = chats[0];
+  const [request, setRequest] = useState({ search, newest, offset: 0 });
+  const [page, setPage] = useState<{
+    items: ChatSummaryInfo[];
+    total: number;
+    nextOffset: number;
+  }>();
+  const [failed, setFailed] = useState(false);
+  if (request.search !== search || request.newest !== newest) {
+    setRequest({ search, newest, offset: 0 });
+    setPage(undefined);
+    setFailed(false);
+  }
+
+  useEffect(() => {
+    const { search, offset } = request;
+    if (!search) return;
+    let stale = false;
+    const timer = setTimeout(
+      async () => {
+        try {
+          const next = await listChats({ search, offset });
+          if (stale) return;
+          setPage((prior) => ({
+            items: prior ? mergeChatPages(prior.items, next.items) : next.items,
+            // Advance by server rows even if the window shifted under us.
+            nextOffset: offset + next.items.length,
+            total: next.items.length ? next.total : offset,
+          }));
+        } catch {
+          if (!stale) setFailed(true);
+        }
+      },
+      offset ? 0 : 180,
+    );
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [request]);
+
+  const loading = !failed && page?.nextOffset === request.offset;
+  return {
+    page,
+    failed,
+    loading,
+    hasMore: !failed && page !== undefined && page.nextOffset < page.total,
+    loadMore: () => {
+      if (page && !loading) setRequest({ ...request, offset: page.nextOffset });
+    },
+    retry: () => {
+      setFailed(false);
+      setRequest({ ...request });
+    },
+  };
+}
+
 /** Left column of the Chats view: chats grouped BY CHARACTER under a header
  *  carrying the character's avatar and name, with each chat reduced to a
  *  timestamp + last-message preview. Every group starts collapsed: clicking
@@ -112,15 +175,19 @@ export default function ChatList() {
   const [animate] = useState(() => !chatsLoaded);
   const app = useAppMotion();
 
-  const groups = useMemo(() => groupChats(chats), [chats]);
+  const [query, setQuery] = useState("");
+  const search = query.trim();
+  const results = useChatSearch(search, chats);
+  const rows = search ? results.page?.items : chats;
+  const groups = useMemo(() => groupChats(rows ?? []), [rows]);
 
   const isExpanded = (characterId: string): boolean => expanded.has(characterId);
 
   /** Opens a chat and dismisses the mobile slide-over so the conversation is
    *  visible (the atom drives only the ≤760px drawer CSS, so this is a
    *  no-op on desktop). */
-  const handleOpenChat = (id: string): void => {
-    openChat(id);
+  const handleOpenChat = (chat: ChatSummaryInfo): void => {
+    openChat(chat.id, chat);
     closeChats();
   };
 
@@ -162,7 +229,28 @@ export default function ChatList() {
                 <SquarePen size={15} />
               </motion.button>
             </div>
-            {groups.length === 0 ? (
+            <div className="search-field">
+              <span className="search-icon" aria-hidden="true">
+                <Search size={16} />
+              </span>
+              <input
+                className="input"
+                type="search"
+                placeholder="Search by character…"
+                aria-label="Search recent chats by character name"
+                value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+              />
+            </div>
+            {search && results.failed ? (
+              <button className="btn btn-ghost" type="button" onClick={results.retry}>
+                Search failed. Retry
+              </button>
+            ) : rows === undefined ? (
+              <span className="caption muted" role="status">
+                Searching…
+              </span>
+            ) : groups.length === 0 ? (
               // Loaded-but-empty list: the app's standard empty-state
               // vocabulary (icon + title + hint) instead of a bare caption.
               <motion.div
@@ -174,8 +262,12 @@ export default function ChatList() {
                 <span className="empty-state-icon" aria-hidden="true">
                   <MessageCircle size={22} strokeWidth={1.5} />
                 </span>
-                <span className="empty-state-title">No chats yet</span>
-                <span className="empty-state-hint">The pen above starts one.</span>
+                <span className="empty-state-title" role="status">
+                  {search ? "No matching chats" : "No chats yet"}
+                </span>
+                <span className="empty-state-hint">
+                  {search ? "Try another character name." : "The pen above starts one."}
+                </span>
               </motion.div>
             ) : null}
             {groups.map((group) => {
@@ -192,7 +284,7 @@ export default function ChatList() {
                       onClick={() => {
                         const latest = group.chats[0];
                         if (latest !== undefined) {
-                          handleOpenChat(latest.id);
+                          handleOpenChat(latest);
                         }
                       }}
                     >
@@ -255,7 +347,7 @@ export default function ChatList() {
                             className="chat-item-btn"
                             aria-label={`Open chat ${chatLabel(chat)}`}
                             whileTap={app.reduce ? undefined : { scale: 0.99 }}
-                            onClick={() => handleOpenChat(chat.id)}
+                            onClick={() => handleOpenChat(chat)}
                           >
                             <span className="chat-item-preview">
                               {chat.last_preview ?? "No messages yet"}
@@ -291,11 +383,11 @@ export default function ChatList() {
                 tracked separately in the store. */}
             {groups.length > 0 ? (
               <CharacterListMore
-                loaded={chats.length}
-                total={chatsTotal}
-                loadingMore={chatsLoadingMore}
-                hasMore={chatsHasMore}
-                onLoadMore={loadMoreChats}
+                loaded={rows?.length ?? 0}
+                total={results.page?.total ?? chatsTotal}
+                loadingMore={search ? results.loading : chatsLoadingMore}
+                hasMore={search ? results.hasMore : chatsHasMore}
+                onLoadMore={search ? results.loadMore : loadMoreChats}
                 sentinel
               />
             ) : null}

@@ -125,7 +125,8 @@ export function chatsRoutes(deps: RouteDeps): Hono {
     const offset = parsed.data.offset ?? 0;
     // Empty `?character_id=` means "every chat", matching the other filters.
     const characterId = nonEmpty(raw.character_id);
-    const chats = deps.repos.chats.list({ characterId, limit, offset });
+    const search = nonEmpty(raw.search);
+    const chats = deps.repos.chats.list({ characterId, search, limit, offset });
     // The page is already N+1 over messages; this map keeps the character
     // lookups at one per distinct character per request instead of per chat.
     // Paging now bounds both to the returned page's size.
@@ -133,7 +134,7 @@ export function chatsRoutes(deps: RouteDeps): Hono {
     const items = chats.map((chat) => chatSummary(deps, chat, characters));
     return c.json({
       items,
-      total: deps.repos.chats.count(characterId),
+      total: deps.repos.chats.count(characterId, search),
       limit,
       offset,
     });

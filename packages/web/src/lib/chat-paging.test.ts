@@ -109,6 +109,13 @@ describe("listChats", () => {
     expect(url()).toContain(`limit=${CHAT_PAGE_SIZE}`);
   });
 
+  it("encodes character name searches on subsequent pages", async () => {
+    const url = stubFetch({ items: [], total: 0 });
+    await listChats({ search: "Sam & Jo", offset: 50 });
+    expect(url()).toContain("search=Sam+%26+Jo");
+    expect(url()).toContain("offset=50");
+  });
+
   it("always sends limit and forwards character_id", async () => {
     const url = stubFetch({ items: [], total: 0 });
     await listChats({ characterId: "char 1", limit: 25, offset: 50 });

@@ -168,6 +168,22 @@ describe("chat list / get / patch / delete", () => {
     }
   });
 
+  it("searches character names before paging and counts only matching chats", async () => {
+    const older = await createChat({ character_id: characterId });
+    const newer = await createChat({ character_id: characterId });
+    const other = repos.characters.create({ name: "Bob" });
+    await createChat({ character_id: other.id, title: "Seraphina" });
+
+    const page = async (qs: string): Promise<ChatListPage> =>
+      (await (await app.request(`/api/chats?search=${qs}`)).json()) as ChatListPage;
+    const first = await page("+RaPH+&limit=1");
+    expect(first.total).toBe(2);
+    expect(first.items.map((chat) => chat.id)).toEqual([newer.chat.id]);
+    expect((await page("raph&offset=1")).items.map((chat) => chat.id)).toEqual([older.chat.id]);
+    expect((await page(`raph&character_id=${other.id}`)).total).toBe(0);
+    expect((await page("%25")).total).toBe(0);
+  });
+
   it("pages with limit/offset; total ignores paging", async () => {
     // Newest-updated first; rowid DESC breaks same-millisecond ties, so the
     // listing order is the reverse of creation order here.

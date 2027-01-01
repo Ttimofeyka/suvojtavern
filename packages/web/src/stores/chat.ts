@@ -615,8 +615,13 @@ const loadPersonaInfo = async (id: string): Promise<void> => {
   }
 };
 
-export const openChat = (id: string) =>
+export const openChat = (id: string, summary?: ChatSummaryInfo) =>
   attempt(async () => {
+    // A search hit can be outside the loaded window. Keep its identity available
+    // to the transcript just like a retained row, without advancing the pager.
+    if (summary?.id === id && !appStore.get(chatsAtom).some((row) => row.id === id)) {
+      appStore.set(chatsAtom, [...appStore.get(chatsAtom), summary]);
+    }
     // Arm the transcript skeleton only when switching chats: a re-open of the
     // chat already on screen keeps its rows rather than blinking a placeholder
     // over them. On a switch, drop the outgoing chat's rows in the same tick so

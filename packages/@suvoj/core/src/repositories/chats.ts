@@ -371,10 +371,21 @@ function toChat(row: ChatRow): Chat {
  * Factored out deliberately: `list` and `count` MUST see the same filter, or
  * page `total` would disagree with the returned rows.
  */
-function chatFilter(characterId?: string): { where: string; params: SQLQueryBindings[] } {
-  return characterId === undefined
-    ? { where: "", params: [] }
-    : { where: " WHERE character_id = ?", params: [characterId] };
+function chatFilter(characterId?: string, search?: string) {
+  const conditions: string[] = [];
+  const params: SQLQueryBindings[] = [];
+  if (characterId !== undefined) {
+    conditions.push("character_id = ?");
+    params.push(characterId);
+  }
+  if (search?.trim()) {
+    // Match literal substrings (including % and _) before paging the chats.
+    conditions.push(
+      "character_id IN (SELECT id FROM characters WHERE instr(lower(name), lower(?)) > 0)",
+    );
+    params.push(search.trim());
+  }
+  return { where: conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "", params };
 }
 
 /**
@@ -432,8 +443,10 @@ export class ChatsRepository {
    * re-sorted the flattened result in JS. Paging is pushed into SQL so a page
    * only ever materializes its own rows.
    */
-  list(options: { characterId?: string; limit?: number; offset?: number } = {}): Chat[] {
-    const { where, params } = chatFilter(options.characterId);
+  list(
+    options: { characterId?: string; search?: string; limit?: number; offset?: number } = {},
+  ): Chat[] {
+    const { where, params } = chatFilter(options.characterId, options.search);
     let sql = `SELECT * FROM chats${where} ORDER BY updated_at DESC, rowid DESC`;
     const binds = [...params];
     if (options.limit !== undefined) {
@@ -456,8 +469,8 @@ export class ChatsRepository {
    * Shares {@link chatFilter} so `total` can never drift from the rows the same
    * query would return.
    */
-  count(characterId?: string): number {
-    const { where, params } = chatFilter(characterId);
+  count(characterId?: string, search?: string): number {
+    const { where, params } = chatFilter(characterId, search);
     const row = stmt<{ n: number }>(this.db, `SELECT COUNT(*) AS n FROM chats${where}`).get(
       ...params,
     );
