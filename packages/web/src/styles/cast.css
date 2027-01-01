@@ -1,0 +1,421 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.cast {
+  --wash: color-mix(in srgb, var(--accent) 11%, transparent);
+  --rim: color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+
+.cast .page-header,
+.cast .page-heading {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: 0;
+  border: none;
+}
+
+.cast .page-heading {
+  min-height: 40px;
+}
+.cast .page-actions {
+  width: auto;
+}
+.cast-count {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-nav);
+  color: var(--accent);
+  background: var(--wash);
+  border-radius: var(--radius-full);
+  padding: 3px 10px;
+}
+
+.cast :is(.btn, .input, .select, .view-toggle) {
+  border-radius: var(--radius-lg);
+}
+.cast .cast-clean {
+  align-self: flex-end;
+  color: var(--fg-muted);
+  font-size: var(--fs-caption);
+}
+.cast-clean:is(:focus-visible, :hover) {
+  color: var(--danger);
+}
+
+/* A single interactive illustration: the cards fan out when the studio link
+   receives focus. The art is decorative and can shrink before the copy. */
+.cast-studio {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  min-height: 124px;
+  padding: var(--space-5);
+  gap: var(--space-2);
+  border-radius: var(--space-4);
+  border: 1px solid var(--rim);
+  text-align: left;
+  font: inherit;
+  color: var(--fg);
+  cursor: pointer;
+  background:
+    radial-gradient(
+      ellipse 40% 160% at 83% 120%,
+      color-mix(in srgb, var(--accent) 25%, transparent),
+      transparent
+    ),
+    linear-gradient(115deg, var(--wash), transparent), var(--bg-elev);
+}
+.cast-studio::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(var(--rim) 1px, transparent 1.2px) center / 14px 14px;
+  mask-image: linear-gradient(to left, currentColor, transparent 58%);
+}
+.cast-invite {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+}
+.cast-invite strong {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--fs-body-large);
+  letter-spacing: var(--ls-card-title);
+}
+.cast-invite strong svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.cast-invite > span {
+  color: var(--fg-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.cast-deck {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 180px;
+  margin-inline: 6%;
+  height: 72px;
+  color: var(--accent);
+}
+.cast-deck > span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 96px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, currentColor 28%, transparent), transparent),
+    var(--bg-elev);
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, currentColor 72%, transparent);
+  outline: 1px solid color-mix(in srgb, currentColor 36%, transparent);
+  outline-offset: -6px;
+  box-shadow: var(--shadow-deep);
+  transform-origin: bottom center;
+  transform: translateY(12px) translateX(var(--offset, 0px)) rotate(var(--tilt, 0deg));
+}
+.cast-deck span svg {
+  width: 32px;
+  height: 32px;
+  stroke-width: 1.3;
+}
+.cast-deck span:first-child {
+  --offset: -34px;
+  --tilt: -20deg;
+  color: var(--success);
+}
+.cast-deck span:nth-child(2) {
+  z-index: 1;
+  top: -19px;
+}
+.cast-deck span:nth-child(3) {
+  --offset: 34px;
+  --tilt: 20deg;
+  color: var(--msg-quote);
+}
+.cast-studio .cast-deck > svg {
+  position: absolute;
+  left: -20px;
+  top: 2px;
+}
+.cast-deck > svg:last-child {
+  left: auto;
+  right: -28px;
+  top: 42px;
+}
+
+.cast .search-field {
+  max-width: none;
+}
+.cast .tag-filter {
+  gap: 6px;
+}
+.cast .chip {
+  border-radius: var(--radius-full);
+  padding: 5px 11px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.cast .tag-filter-search .input {
+  border-radius: var(--radius-full);
+}
+.cast .view-toggle {
+  margin: 0;
+  min-width: 0;
+}
+.cast .char-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
+  gap: var(--space-4);
+}
+.cast .char-card {
+  border-radius: var(--space-4);
+  contain-intrinsic-size: auto 350px;
+}
+.cast .char-card-open {
+  gap: 0;
+  min-width: 0;
+}
+.cast :is(.char-card-media, .char-skeleton-media) {
+  width: 100%;
+  aspect-ratio: 1.16;
+  border-radius: 15px 15px 0 0;
+}
+.cast .char-card-body {
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+}
+.cast .char-name {
+  font-size: var(--fs-body-large);
+}
+.cast .char-card-actions {
+  align-items: center;
+  padding: 0;
+}
+.cast .char-card .char-card-actions {
+  padding: 0 var(--space-3) var(--space-3);
+  border: none;
+}
+.cast .char-card-actions .btn {
+  height: 36px;
+  width: 36px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg-muted);
+}
+.cast .char-card-actions .btn:first-child {
+  background: var(--wash);
+  width: auto;
+  padding-inline: var(--space-3);
+  color: var(--accent);
+}
+.cast :where(.char-card) .char-card-actions .btn:first-child {
+  flex: 1;
+}
+.cast .char-card-actions .btn:is(:hover, :focus-visible) {
+  border-color: var(--rim);
+  color: var(--accent);
+}
+
+/* Give cards without an uploaded portrait their own monogram and orbit. */
+:is(.cast, .cast-options) .avatar-fallback {
+  --ink: var(--accent);
+  color: var(--ink);
+  background:
+    radial-gradient(
+      ellipse at 25% 0%,
+      color-mix(in srgb, var(--ink) 24%, transparent),
+      transparent 85%
+    ),
+    var(--bg-subtle);
+}
+:is(.cast, .cast-options) .avatar-fallback[data-tone="1"] {
+  --ink: var(--success);
+}
+:is(.cast, .cast-options) .avatar-fallback[data-tone="2"] {
+  --ink: var(--msg-quote);
+}
+:is(.cast, .cast-options) .avatar-fallback[data-tone="3"] {
+  --ink: var(--msg-underline);
+}
+:is(.cast, .cast-options) .char-card-media .avatar-fallback span {
+  display: grid;
+  place-items: center;
+  width: 46%;
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, currentColor 36%, transparent);
+  border-radius: 50%;
+  font:
+    italic 500 1.6em Georgia,
+    serif;
+}
+:is(.cast, .cast-options) .char-card-media .avatar-fallback::before {
+  position: absolute;
+  content: "";
+  width: 80%;
+  aspect-ratio: 3;
+  border: 1px solid currentColor;
+  opacity: 0.23;
+  border-radius: 50%;
+  transform: rotate(-30deg);
+}
+.cast-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: var(--space-5);
+}
+.cast-options .char-card-media {
+  border-radius: var(--radius-xl);
+}
+.cast-options .stack {
+  gap: var(--space-2);
+}
+.cast-options .btn-ghost {
+  color: var(--danger);
+}
+.modal-panel:has(.cast-options) {
+  width: min(540px, 100%);
+  overflow-wrap: anywhere;
+}
+.cast .empty-card {
+  border-radius: var(--space-4);
+}
+.cast .empty-state-icon {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  color: var(--accent);
+  background: var(--wash);
+  border: none;
+}
+.cast .empty-state-icon svg + svg {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+@media (max-width: 620px) {
+  .cast .view-toggle {
+    margin-left: auto;
+  }
+  .cast .page-actions {
+    flex: 1 1 100%;
+  }
+  .cast .page-actions .btn {
+    flex: 1 1 auto;
+  }
+  .cast .char-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  .cast-studio {
+    padding: var(--space-4);
+  }
+  .cast-deck {
+    flex-basis: 110px;
+    transform: scale(0.72);
+    margin: 0 3%;
+  }
+  .cast .char-row {
+    flex-wrap: wrap;
+  }
+  .cast .char-row-open {
+    flex-basis: 120px;
+  }
+  .cast .char-row .char-card-actions {
+    margin-left: auto;
+  }
+}
+@media (max-width: 480px) {
+  .cast .char-card-actions .btn:first-child span,
+  .cast-invite svg:last-child,
+  .cast .chars-sort .field-label {
+    display: none;
+  }
+  .cast .char-card .char-card-actions {
+    padding: 0 5px 8px;
+    gap: 0;
+  }
+  .cast .char-card-body {
+    padding: var(--space-2);
+  }
+  .cast .char-name,
+  .cast-invite strong {
+    font-size: var(--fs-body);
+  }
+  .cast-deck {
+    flex-basis: 72px;
+    transform: scale(0.52);
+  }
+  .cast-studio .cast-deck > svg {
+    display: none;
+  }
+  .cast-options {
+    grid-template-columns: 1fr;
+    gap: var(--space-3);
+    text-align: center;
+  }
+  .cast-options .char-card-media {
+    width: 140px;
+    margin: auto;
+  }
+}
+@media (max-width: 350px) {
+  .cast .char-grid {
+    grid-template-columns: 1fr;
+  }
+  .cast-deck {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]) .cast-deck > span,
+  :root:not([data-motion="off"]) .cast-invite svg,
+  :root:not([data-motion="off"]) .cast-deck > svg {
+    transition: transform var(--dur-slow) var(--ease-spring);
+  }
+  :root:not([data-motion="off"]) .cast-deck > span {
+    animation: cast-deal var(--dur-page) var(--ease-spring) backwards;
+    transform: translateY(var(--lift, 12px)) translateX(calc(var(--offset, 0px) * var(--fan, 1)))
+      rotate(calc(var(--tilt, 0deg) * var(--fan, 1)));
+  }
+  :root:not([data-motion="off"]) .cast-deck > span:nth-child(2) {
+    animation-delay: var(--dur-fast);
+  }
+  :root:not([data-motion="off"]) .cast-studio:focus-visible {
+    --fan: 1.24;
+    --lift: 7px;
+    --nudge: 5px;
+    --turn: 26deg;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :root:not([data-motion="off"]) .cast-studio:hover {
+      --fan: 1.24;
+      --lift: 7px;
+      --nudge: 5px;
+      --turn: 26deg;
+      border-color: var(--accent);
+    }
+  }
+  :root:not([data-motion="off"]) .cast-deck > svg {
+    transform: rotate(var(--turn, 0deg)) scale(var(--fan, 1));
+  }
+  :root:not([data-motion="off"]) .cast-invite svg:last-child {
+    transform: translateX(var(--nudge, 0px));
+  }
+}
+@keyframes cast-deal {
+  from {
+    opacity: 0;
+    transform: translateY(40px) rotate(-8deg);
+  }
+}

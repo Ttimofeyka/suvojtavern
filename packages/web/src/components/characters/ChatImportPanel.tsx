@@ -142,11 +142,7 @@ export default function ChatImportPanel(props: ChatImportPanelProps) {
         accept=".jsonl"
         icon={<MessageCircle size={22} />}
         title="Drop a chat export here"
-        hint={
-          characterId === ""
-            ? "Choose a target character first"
-            : ".jsonl from SillyTavern · or click to browse"
-        }
+        hint={characterId === "" ? "Choose a target character first" : "SillyTavern JSONL file"}
         busy={props.importing}
         busyTitle="Importing chat…"
         disabled={characterId === "" || (props.busy && !props.importing)}

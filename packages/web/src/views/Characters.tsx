@@ -10,7 +10,18 @@ import GalleryManager from "../components/characters/GalleryManager";
 import ImportExport from "../components/characters/ImportExport";
 import PurgeUnused from "../components/characters/PurgeUnused";
 import MobileNavButton from "../components/MobileNavButton";
-import { Plus, TriangleAlert, Upload, WandSparkles } from "../components/ui/icons";
+import {
+  ArrowRight,
+  Moon,
+  Plus,
+  Sparkles,
+  Star,
+  Sun,
+  Trash2,
+  TriangleAlert,
+  Upload,
+  WandSparkles,
+} from "../components/ui/icons";
 import type { CharacterListItem, CharacterListPage, CharacterSort } from "../lib/api-characters";
 import { listCharacters } from "../lib/api-characters";
 import { charactersViewPageSize } from "../lib/character-paging";
@@ -19,6 +30,7 @@ import { pageCount } from "../lib/pagination";
 import { useIsMobile } from "../lib/use-viewport";
 import { appStore } from "../stores/store";
 import "../styles/views.css";
+import "../styles/cast.css";
 
 /** How long the search input waits for the user to stop typing before it
  *  syncs the ?search= param — and the server fetch it drives. */
@@ -304,44 +316,43 @@ export default function Characters() {
   };
 
   return (
-    <section className="stack page">
+    <section className="stack page cast">
       <div className="page-header">
         <MobileNavButton />
         <div className="page-heading">
           <h1>Characters</h1>
-          <p className="caption page-desc">
-            Build your cast — open any card in Character Studio, or import a card to get started.
-          </p>
+          {!loading && !loadError && <span className="cast-count tnum">{total}</span>}
         </div>
         <div className="page-actions">
-          <button
-            type="button"
-            className="btn studio-launch"
-            onClick={() => navigate("/characters/studio")}
-            data-tip="Open Character Studio"
-          >
-            <WandSparkles size={16} />
-            Character Studio
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={createInStudio}
-            data-tip="Create a character"
-          >
-            <Plus size={16} />
-            New character
-          </button>
           <button type="button" className="btn" onClick={() => setTransferOpen(true)}>
-            <Upload size={16} />
-            Import
+            <Upload size={16} /> Import
           </button>
-          <button type="button" className="btn btn-danger" onClick={() => setPurgeOpen(true)}>
-            <TriangleAlert size={16} />
-            Purge unused
+          <button type="button" className="btn btn-primary" onClick={createInStudio}>
+            <Plus size={17} /> New character
           </button>
         </div>
       </div>
+      <button type="button" className="cast-studio" onClick={() => navigate("/characters/studio")}>
+        <span className="cast-invite">
+          <strong>
+            <WandSparkles size={21} /> Character Studio <ArrowRight size={18} />
+          </strong>
+          <span>Build a character by hand or with AI.</span>
+        </span>
+        <span className="cast-deck" aria-hidden="true">
+          <span>
+            <Sun />
+          </span>
+          <span>
+            <Star />
+          </span>
+          <span>
+            <Moon />
+          </span>
+          <Sparkles />
+          <Sparkles />
+        </span>
+      </button>
 
       {loadError === null ? (
         <CharacterGrid
@@ -353,6 +364,7 @@ export default function Characters() {
           busy={busy}
           total={total}
           search={searchInput}
+          searchPending={searchInput !== search}
           onSearch={onSearch}
           selectedTags={selectedTags}
           onTagsChange={setSelectedTags}
@@ -379,6 +391,15 @@ export default function Characters() {
             Try again
           </button>
         </div>
+      )}
+      {!loading && !loadError && (total > 0 || selectedTags.length > 0 || search) && (
+        <button
+          type="button"
+          className="btn btn-ghost cast-clean"
+          onClick={() => setPurgeOpen(true)}
+        >
+          <Trash2 size={15} /> Purge unused
+        </button>
       )}
       {galleryCharacter !== null && (
         <GalleryManager

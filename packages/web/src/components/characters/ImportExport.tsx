@@ -102,10 +102,6 @@ export default function ImportExport(props: TransferProps) {
   return (
     <Modal title="Import" onClose={props.onClose}>
       <div className="stack char-transfer">
-        <p className="caption muted char-transfer-intro">
-          Bring a character card or a SillyTavern chat into this library.
-        </p>
-
         <Segmented
           className="char-transfer-tabs"
           options={TABS}
@@ -130,10 +126,9 @@ export default function ImportExport(props: TransferProps) {
                     <Drama size={20} />
                   </span>
                   <div className="char-transfer-panel-copy">
-                    <h4 className="char-transfer-panel-title">Import a character card</h4>
+                    <h4 className="char-transfer-panel-title">Add a character to your library</h4>
                     <p className="char-transfer-panel-desc">
-                      A SillyTavern PNG or any card JSON. The avatar, every field, and an embedded
-                      lorebook come along.
+                      Includes the avatar, all card fields and any embedded lorebook.
                     </p>
                   </div>
                 </header>
@@ -142,7 +137,7 @@ export default function ImportExport(props: TransferProps) {
                   accept=".png,.json"
                   icon={<FileImage size={22} />}
                   title="Drop a card file here"
-                  hint="PNG or JSON · or click to browse"
+                  hint="SillyTavern PNG or card JSON"
                   busy={busyOwner === "card"}
                   busyTitle="Importing card…"
                   disabled={busy && busyOwner !== "card"}

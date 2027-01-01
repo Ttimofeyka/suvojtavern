@@ -16,7 +16,7 @@ interface GalleryProps {
 export default function GalleryManager(props: GalleryProps) {
   return (
     <Modal title={`Gallery — ${props.character.name}`} onClose={props.onClose}>
-      <GalleryPanel character={props.character} onChanged={props.onChanged} />
+      <GalleryPanel character={props.character} onChanged={props.onChanged} inDialog />
     </Modal>
   );
 }

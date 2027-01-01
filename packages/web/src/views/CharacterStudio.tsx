@@ -1387,7 +1387,7 @@ export default function CharacterStudio() {
             <img className="studio-portrait-image" src={avatarUrl} alt="" />
           ) : (
             <span className="studio-portrait-fallback" aria-hidden="true">
-              {draft.name.trim().charAt(0).toUpperCase() || "?"}
+              {draft.name.trim().charAt(0).toUpperCase() || <Image size={32} />}
             </span>
           )}
           <span className="studio-portrait-overlay">
@@ -1408,8 +1408,7 @@ export default function CharacterStudio() {
         />
         <div className="studio-portrait-copy">
           <p className="studio-field-hint">
-            A square portrait reads best. Portraits are upload-only; the AI writes text fields. It
-            uploads after the character is saved.
+            Choose a square image or drop one here. It uploads when you save.
           </p>
           {pendingAvatar !== null && (
             <div className="studio-portrait-pending">
@@ -2203,6 +2202,7 @@ export default function CharacterStudio() {
               >
                 <header className="studio-step-head">
                   <p className="studio-eyebrow">
+                    <Sparkles size={15} aria-hidden="true" />
                     Step {stepIndex + 1} / {stepDefs.length} · {currentStep.label}
                   </p>
                   <h1 className="studio-step-title">{currentStep.title}</h1>

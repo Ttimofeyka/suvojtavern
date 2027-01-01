@@ -22,6 +22,7 @@ import "../../styles/characters.css";
 
 interface GalleryPanelProps {
   character: CharacterRef;
+  inDialog?: boolean;
   /** Fired after any successful mutation (upload / avatar / delete / reorder). */
   onChanged: () => void;
 }
@@ -123,7 +124,7 @@ export default function GalleryPanel(props: GalleryPanelProps) {
   const previewUrl = preview === null ? null : blobUrl(preview.blob_path);
 
   return (
-    <div className="stack">
+    <div className={cx("stack", props.inDialog && "char-gallery-dialog")}>
       {/* The picker doubles as the dropzone: dragging anywhere on it is a valid
           image drop, and the click target still opens the file dialog. */}
       <label
@@ -157,7 +158,17 @@ export default function GalleryPanel(props: GalleryPanelProps) {
         >
           <Upload size={20} />
         </motion.span>
-        <span className="caption">Drag &amp; drop or click to upload</span>
+        {props.inDialog ? (
+          <>
+            <span className="char-dropzone-title">
+              {dragOver ? "Release to upload" : "Drop images here"}
+              {!dragOver && <span className="char-browse"> or browse</span>}
+            </span>
+            <span className="char-dropzone-hint">You can add several images at once.</span>
+          </>
+        ) : (
+          <span className="caption">Drag &amp; drop or click to upload</span>
+        )}
         <input
           type="file"
           accept="image/*"
@@ -179,6 +190,14 @@ export default function GalleryPanel(props: GalleryPanelProps) {
         <p className="error-banner" role="alert">
           {error}
         </p>
+      )}
+      {props.inDialog && !loading && images.length > 0 && (
+        <div className="row char-gallery-summary">
+          <strong>
+            {images.length} {images.length === 1 ? "image" : "images"}
+          </strong>
+          <span className="caption muted">Use the star to choose an avatar.</span>
+        </div>
       )}
       {loading ? (
         <div className="gallery-tiles char-gallery-grid" aria-hidden="true">
@@ -279,6 +298,10 @@ export default function GalleryPanel(props: GalleryPanelProps) {
             })}
           </Presence>
         </div>
+      ) : props.inDialog ? (
+        <p className="row char-gallery-empty caption muted">
+          <Image size={16} /> No images yet. Add one to choose an avatar.
+        </p>
       ) : (
         <div className="empty-card">
           <div className="empty-state">

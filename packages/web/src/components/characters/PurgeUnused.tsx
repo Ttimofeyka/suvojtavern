@@ -75,31 +75,35 @@ export default function PurgeUnused(props: PurgeProps) {
 
   return (
     <Modal title="Purge unused characters" onClose={props.onClose}>
-      <div className="stack">
-        <div className="purge-warning">
-          <span className="purge-warning-icon" aria-hidden="true">
-            <TriangleAlert size={20} />
-          </span>
-          <div className="char-purge-copy">
-            <p className="purge-warning-title">Delete every character that has zero chats?</p>
-            <p className="caption muted">
-              Their gallery images and any imported card data go with them. This cannot be undone.
-            </p>
-          </div>
-        </div>
-        <Presence>
-          {deleted !== null && (
-            <motion.p
-              className="badge badge-success"
-              variants={fadeVariants(app)}
-              initial="hidden"
-              animate="visible"
-              exit="exit"
-            >
-              <Check size={12} />
-              Deleted {deleted} character(s)
-            </motion.p>
-          )}
+      <div className="stack char-purge">
+        <Presence mode="wait">
+          <motion.div
+            key={deleted === null ? "confirm" : "result"}
+            className={deleted === null ? "purge-warning" : "purge-warning is-complete"}
+            variants={fadeVariants(app)}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+          >
+            <span className="purge-warning-icon" aria-hidden="true">
+              {deleted === null ? <TriangleAlert size={22} /> : <Check size={22} />}
+            </span>
+            {deleted === null ? (
+              <div className="char-purge-copy">
+                <p className="purge-warning-title">Delete all characters with no chats?</p>
+                <p className="caption muted">
+                  This permanently deletes their gallery images and imported card data.
+                </p>
+                <strong className="caption">This cannot be undone.</strong>
+              </div>
+            ) : (
+              <p className="purge-warning-title" role="status">
+                {deleted === 0
+                  ? "No unused characters found."
+                  : `Deleted ${deleted} ${deleted === 1 ? "character" : "characters"}.`}
+              </p>
+            )}
+          </motion.div>
         </Presence>
         {error !== null && (
           <p className="error-banner" role="alert">

@@ -23,10 +23,14 @@ import {
   LayoutGrid,
   List,
   MessageCirclePlus,
+  MoreHorizontal,
+  Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
 } from "../ui/icons";
+import Modal from "../ui/Modal";
 import { StaggerItem } from "../ui/stagger";
 import CharacterPageNav from "./CharacterPageNav";
 import CharacterSortSelect from "./CharacterSortSelect";
@@ -52,7 +56,7 @@ function ListStagger(props: {
   return (
     <motion.div
       className={cx("stagger", props.className)}
-      variants={staggerContainer(app)}
+      variants={staggerContainer(app, 0.025)}
       initial={props.animate ? "hidden" : false}
       animate="visible"
     >
@@ -77,6 +81,8 @@ interface GridProps {
   /** Unpaged match count for the current filters (width of the full result). */
   total: number;
   search: string;
+  /** Keep the search field mounted while clearing a no-match query. */
+  searchPending: boolean;
   onSearch: (value: string) => void;
   /** Tags currently selected; a character must carry ALL of them (AND). */
   selectedTags: string[];
@@ -125,8 +131,8 @@ function Avatar(props: { path: string | null; name: string }) {
     return <img className="avatar-image" src={url} alt="" loading="lazy" />;
   }
   return (
-    <span className="avatar-fallback" aria-hidden="true">
-      {props.name.slice(0, 1)}
+    <span className="avatar-fallback" data-tone={props.name.charCodeAt(0) % 4} aria-hidden="true">
+      <span>{Array.from(props.name)[0]}</span>
     </span>
   );
 }
@@ -137,7 +143,8 @@ export default function CharacterGrid(props: GridProps) {
   const app = useAppMotion();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<CharacterListItem | null>(null);
-  const [view, setView] = useState<"grid" | "list">("list");
+  const [options, setOptions] = useState<CharacterListItem | null>(null);
+  const [view, setView] = useState<"grid" | "list">("grid");
   // Cards/rows should rise in only when this mount began with a skeleton
   // phase — i.e. it mounted with loading true (a first fetch with nothing to
   // show). A cached mount starts with loading false and data already present,
@@ -189,7 +196,7 @@ export default function CharacterGrid(props: GridProps) {
         data-tip="Start chat"
         onClick={() => startChat(character)}
       >
-        <MessageCirclePlus size={16} />
+        <MessageCirclePlus size={16} /> <span>Chat</span>
       </button>
       <button
         type="button"
@@ -200,35 +207,16 @@ export default function CharacterGrid(props: GridProps) {
       >
         <Image size={16} />
       </button>
-      {/* Downloads are plain anchors, not buttons — no onClick, so they can
-          never bubble into the sibling open handler. */}
-      <a
-        className="btn btn-icon"
-        href={exportCardUrl(character.id)}
-        download=""
-        aria-label={`Export ${character.name} as a card PNG`}
-        data-tip="Export PNG"
-      >
-        <FileImage size={16} />
-      </a>
-      <a
-        className="btn btn-icon"
-        href={exportCardUrl(character.id, "json")}
-        download=""
-        aria-label={`Export ${character.name} as JSON`}
-        data-tip="Export JSON"
-      >
-        <FileJson size={16} />
-      </a>
       <button
         type="button"
-        className="btn btn-icon btn-danger"
-        aria-label={`Delete ${character.name}`}
-        data-tip="Delete"
+        className="btn btn-icon"
+        aria-label={`More actions for ${character.name}`}
+        aria-haspopup="dialog"
+        data-tip="More actions"
         disabled={busyId === character.id}
-        onClick={() => setPendingDelete(character)}
+        onClick={() => setOptions(character)}
       >
-        <Trash2 size={16} />
+        <MoreHorizontal size={18} />
       </button>
     </div>
   );
@@ -243,11 +231,7 @@ export default function CharacterGrid(props: GridProps) {
             <div className="skeleton skeleton-line" style={{ width: "70%" }} />
             <div className="skeleton skeleton-line" style={{ width: "45%" }} />
           </div>
-          {/* Mirrors the card's action strip (five buttons) so the skeleton
-              keeps the final card's height instead of collapsing short. */}
           <div className="char-skeleton-actions">
-            <div className="skeleton skeleton-action" />
-            <div className="skeleton skeleton-action" />
             <div className="skeleton skeleton-action" />
             <div className="skeleton skeleton-action" />
             <div className="skeleton skeleton-action" />
@@ -287,73 +271,81 @@ export default function CharacterGrid(props: GridProps) {
 
   return (
     <div className="stack">
-      <div className="chars-toolbar">
-        <div className="search-field">
-          <span className="search-icon" aria-hidden="true">
-            <Search size={16} />
-          </span>
-          <input
-            className="input"
-            type="search"
-            placeholder="Search by name…"
-            aria-label="Search characters"
-            value={props.search}
-            onChange={(event) => props.onSearch(event.currentTarget.value)}
-          />
-        </div>
-        <CharacterSortSelect className="chars-sort" value={props.sort} onChange={props.onSort} />
-        <fieldset className="view-toggle" aria-label="Characters view">
-          <button
-            type="button"
-            className="btn btn-icon"
-            aria-label="Grid view"
-            aria-pressed={view === "grid"}
-            data-tip="Grid view"
-            onClick={() => setView("grid")}
-          >
-            {/* The fill is a shared-layout indicator that slides between the
+      {(props.loading ||
+        props.characters.length > 0 ||
+        filtered ||
+        props.searchPending ||
+        props.busy) && (
+        <div className="chars-toolbar">
+          <div className="search-field">
+            <span className="search-icon" aria-hidden="true">
+              <Search size={16} />
+            </span>
+            <input
+              className="input"
+              type="search"
+              placeholder="Search by name…"
+              aria-label="Search characters"
+              value={props.search}
+              onChange={(event) => props.onSearch(event.currentTarget.value)}
+            />
+          </div>
+          <CharacterSortSelect className="chars-sort" value={props.sort} onChange={props.onSort} />
+          <fieldset className="view-toggle" aria-label="Characters view">
+            <button
+              type="button"
+              className="btn btn-icon"
+              aria-label="Grid view"
+              aria-pressed={view === "grid"}
+              data-tip="Grid view"
+              onClick={() => setView("grid")}
+            >
+              {/* The fill is a shared-layout indicator that slides between the
                 two buttons; aria-pressed still carries the state, so the
                 indicator is decoration (and snaps under reduced motion). */}
-            {view === "grid" && (
-              <motion.span
-                className="view-toggle-indicator"
-                layoutId="char-view-indicator"
-                aria-hidden="true"
-                transition={app.reduce ? INSTANT : app.spring.snappy}
-              />
-            )}
-            <LayoutGrid size={16} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-icon"
-            aria-label="List view"
-            aria-pressed={view === "list"}
-            data-tip="List view"
-            onClick={() => setView("list")}
-          >
-            {view === "list" && (
-              <motion.span
-                className="view-toggle-indicator"
-                layoutId="char-view-indicator"
-                aria-hidden="true"
-                transition={app.reduce ? INSTANT : app.spring.snappy}
-              />
-            )}
-            <List size={16} />
-          </button>
-        </fieldset>
-        {/* Last, and full-width (see `.tag-filter`), so the strip always owns
+              {view === "grid" && (
+                <motion.span
+                  className="view-toggle-indicator"
+                  layoutId="char-view-indicator"
+                  aria-hidden="true"
+                  transition={app.reduce ? INSTANT : app.spring.snappy}
+                />
+              )}
+              <LayoutGrid size={16} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-icon"
+              aria-label="List view"
+              aria-pressed={view === "list"}
+              data-tip="List view"
+              onClick={() => setView("list")}
+            >
+              {view === "list" && (
+                <motion.span
+                  className="view-toggle-indicator"
+                  layoutId="char-view-indicator"
+                  aria-hidden="true"
+                  transition={app.reduce ? INSTANT : app.spring.snappy}
+                />
+              )}
+              <List size={16} />
+            </button>
+          </fieldset>
+          {/* Last, and full-width (see `.tag-filter`), so the strip always owns
             its own toolbar row. Inline it would be a variable-width flex item:
             as a search or tag filter shrank the tag count, its content width
             would drop under the line threshold and the whole strip — mini
             search included — would hop up beside the name search mid-typing. */}
-        <CharacterTagFilter
-          tags={chipTags}
-          value={props.selectedTags}
-          onChange={props.onTagsChange}
-        />
-      </div>
+          {(chipTags.length > 0 || props.selectedTags.length > 0) && (
+            <CharacterTagFilter
+              tags={chipTags}
+              value={props.selectedTags}
+              onChange={props.onTagsChange}
+            />
+          )}
+        </div>
+      )}
 
       {props.loading ? (
         skeletonGrid()
@@ -404,7 +396,14 @@ export default function CharacterGrid(props: GridProps) {
         >
           <div className="empty-state">
             <span className="empty-state-icon" aria-hidden="true">
-              {filtered ? <Search size={36} /> : <Drama size={36} />}
+              {filtered ? (
+                <Search size={36} />
+              ) : (
+                <>
+                  <Drama size={38} />
+                  <Sparkles size={18} />
+                </>
+              )}
             </span>
             {searchQuery !== "" ? (
               <>
@@ -422,9 +421,9 @@ export default function CharacterGrid(props: GridProps) {
               </>
             ) : (
               <>
-                <span className="empty-state-title">No characters yet</span>
+                <span className="empty-state-title">Who’s in your story?</span>
                 <span className="empty-state-hint">
-                  Create one or import a card to get started.
+                  Create your first character or import a card from another library.
                 </span>
               </>
             )}
@@ -451,6 +450,41 @@ export default function CharacterGrid(props: GridProps) {
         </motion.div>
       )}
 
+      {options && (
+        <Modal title={options.name} onClose={() => setOptions(null)}>
+          <div className="cast-options">
+            <div className="char-card-media">
+              <Avatar path={options.avatar_path} name={options.name} />
+            </div>
+            <div className="stack">
+              <CharMeta character={options} />
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => props.onOpen(options)}
+              >
+                <Pencil size={16} /> Edit in Studio
+              </button>
+              <a className="btn" href={exportCardUrl(options.id)} download="">
+                <FileImage size={16} /> Export PNG
+              </a>
+              <a className="btn" href={exportCardUrl(options.id, "json")} download="">
+                <FileJson size={16} /> Export JSON
+              </a>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  setOptions(null);
+                  setPendingDelete(options);
+                }}
+              >
+                <Trash2 size={16} /> Delete character
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {pendingDelete !== null && (
         <ConfirmDialog
           title="Delete character?"

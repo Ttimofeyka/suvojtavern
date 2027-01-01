@@ -175,16 +175,88 @@
   animation: none;
 }
 
-/* --- Import modal ---------------------------------------------------------- */
-
-.char-transfer {
+/* Scope the shell to these dialogs only: GalleryPanel also lives in Studio. */
+.modal-panel:has(
+  > .modal-body > :is(.char-transfer, .char-gallery-dialog, .char-purge, .cast-options)
+) {
+  --dialog-tone: var(--accent);
+  align-self: center;
+  height: auto;
+  max-height: min(90dvh, calc(100dvh - 24px));
+  max-width: calc(100vw - 24px);
+  min-width: 0;
   gap: var(--space-4);
+  padding: clamp(14px, 3vw, 24px);
+  border-radius: 20px;
+  background-image: radial-gradient(
+    ellipse 75% 240px at 0 0,
+    color-mix(in srgb, var(--dialog-tone) 10%, transparent),
+    transparent
+  );
 }
 
-/* One line under the dialog title: what this modal does before the tabs split
-   it into three separate jobs. */
-.char-transfer-intro {
-  margin: calc(var(--space-1) * -1) 0 0;
+.modal-panel:has(> .modal-body > .char-transfer) {
+  width: min(620px, 100%);
+}
+
+.modal-panel:has(> .modal-body > .char-purge) {
+  --dialog-tone: var(--danger);
+  width: min(480px, 100%);
+}
+
+.modal-panel:has(> .modal-body > .char-purge .is-complete) {
+  --dialog-tone: var(--success);
+}
+
+.modal-panel:has(
+    > .modal-body > :is(.char-transfer, .char-gallery-dialog, .char-purge, .cast-options)
+  )
+  .modal-head {
+  flex-wrap: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.char-transfer,
+.char-gallery-dialog,
+.char-purge {
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.char-transfer .char-group,
+:where(.char-transfer-panel) > .char-transfer-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: clamp(12px, 2vw, 16px);
+  border: var(--hairline);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+}
+
+.char-transfer .char-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.char-transfer .char-group-title {
+  margin: 0;
+  font-size: var(--fs-nav);
+}
+
+.char-transfer :is(.input, .select) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 42px;
+  border-radius: var(--radius-lg);
+}
+
+.char-transfer .char-transfer-url .btn-primary:not(:disabled),
+.char-transfer-tabs.segmented-motion .segmented-indicator {
+  border-color: transparent;
+  background: var(--accent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 /* Full-width tab strip: three equal targets, so the strip never changes width
@@ -208,6 +280,10 @@
   letter-spacing: normal;
 }
 
+.char-transfer-tabs.segmented-motion .segmented-radio:checked ~ .segmented-label {
+  color: var(--accent-fg);
+}
+
 .char-transfer-tab {
   display: inline-flex;
   align-items: center;
@@ -225,15 +301,24 @@
   }
 }
 
-/* On a phone the three labels fit without their icons; dropping them keeps
-   the strip from wrapping inside the panel's own padding. */
+/* Give the longest label more room and let it wrap at larger text scales. */
 @media (max-width: 520px) {
+  .char-transfer-tabs .segmented-item {
+    flex: auto;
+  }
+
+  .char-transfer-tab {
+    white-space: normal;
+    text-align: center;
+  }
+
   .char-transfer-tab svg {
     display: none;
   }
 
   .char-transfer-tabs .segmented-label {
-    padding: 8px 6px;
+    height: 100%;
+    padding: 8px 4px;
   }
 }
 
@@ -256,16 +341,20 @@
   gap: var(--space-3);
 }
 
-.char-transfer-panel-icon {
+.char-transfer-panel-icon,
+.char-purge .purge-warning-icon,
+.char-gallery-dialog .char-dropzone .char-dropzone-icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border: var(--hairline);
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  color: var(--fg-muted);
+  width: 40px;
+  height: 40px;
+  border: 1px solid color-mix(in srgb, var(--dialog-tone) 32%, transparent);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--dialog-tone) 13%, var(--surface-1));
+  color: color-mix(in srgb, var(--dialog-tone) 78%, var(--fg));
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--dialog-tone) 12%, transparent);
+  rotate: -7deg;
 }
 
 .char-transfer-panel-copy {
@@ -379,26 +468,82 @@
   cursor: default;
 }
 
+.char-transfer .char-dropzone,
+.char-gallery-dialog .char-dropzone {
+  --well-tint: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border-strong));
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 50% 25%, var(--well-tint), transparent 74%),
+    radial-gradient(var(--well-tint) 0.8px, transparent 1px) center / 15px 15px,
+    var(--surface-1);
+  transition: none;
+}
+
+:is(.char-gallery-dialog, .char-transfer) .char-dropzone:is(.is-over, :focus-within),
+:is(.char-gallery-dialog, .char-transfer) .char-dropzone:where(:not(.is-disabled)):hover {
+  --well-tint: color-mix(in srgb, var(--accent) 19%, transparent);
+  border-color: var(--accent);
+}
+
+.char-browse {
+  color: color-mix(in srgb, var(--accent) 72%, var(--fg));
+  white-space: nowrap;
+}
+
+/* A small fan of cards; only the front one tips up to meet a file. */
+.char-dropzone-deck {
+  position: relative;
+  width: 42px;
+  height: 50px;
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.char-dropzone-deck::before,
+.char-dropzone-badge {
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 10px;
+}
+
+.char-dropzone-deck::before {
+  content: "";
+  background: color-mix(in srgb, var(--accent) 23%, var(--surface-2));
+  transform: translate(-7px, 2px) rotate(-14deg);
+}
+
 .char-dropzone-badge {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: var(--space-1);
-  border: var(--hairline);
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  color: var(--fg-muted);
-  transition:
-    border-color var(--dur-med) var(--ease-out),
-    background-color var(--dur-med) var(--ease-out),
-    color var(--dur-med) var(--ease-out);
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: 0 6px 22px color-mix(in srgb, var(--accent) 30%, transparent);
+  transform: translateX(4px) rotate(9deg);
 }
 
-.char-dropzone.is-over .char-dropzone-badge {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+.char-dropzone-spark {
+  position: absolute;
+  top: -6px;
+  right: -28px;
   color: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]) .char-dropzone-deck > * {
+    transition: transform var(--dur-med) var(--ease-spring);
+  }
+
+  :root:not([data-motion="off"])
+    .char-dropzone-target:where(:not([aria-disabled]):is(:hover, :focus-visible))
+    .char-dropzone-badge,
+  :root:not([data-motion="off"]) .is-over .char-dropzone-badge {
+    transform: translate(5px, -4px) rotate(15deg);
+  }
+
+  :root:not([data-motion="off"]) .is-over .char-dropzone-spark {
+    transform: translate(5px, -3px) rotate(20deg) scale(1.2);
+  }
 }
 
 .char-dropzone-title {
@@ -409,10 +554,8 @@
 }
 
 .char-dropzone-hint {
-  color: var(--fg-faint);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  letter-spacing: var(--ls-badge);
+  color: var(--fg-muted);
+  font-size: var(--fs-caption);
 }
 
 /* --- Import modal: shared card options ------------------------------------- */
@@ -500,7 +643,100 @@
   min-width: 0;
 }
 
+/* Gallery dialog: keep a real file input focusable without putting an
+   invisible click shield in front of the drag handlers. */
+.char-gallery-dialog .file-hidden {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.char-gallery-dialog .char-dropzone:focus-within {
+  outline: var(--focus-ring-width) solid var(--focus);
+  outline-offset: 2px;
+}
+
+.char-gallery-summary {
+  justify-content: space-between;
+}
+
+.char-gallery-empty {
+  justify-content: center;
+  text-align: center;
+}
+
+.char-gallery-dialog .gallery-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr));
+}
+
+.char-gallery-dialog .gallery-tile {
+  border-radius: var(--radius-xl);
+}
+
+.char-gallery-dialog .gallery-tile:has(.gallery-tile-badge) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.char-gallery-dialog .gallery-tile-badge {
+  pointer-events: none;
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-radius: var(--radius-full);
+}
+
+.char-gallery-dialog .gallery-tile-overlay {
+  justify-content: space-evenly;
+  padding: var(--space-1);
+  gap: 0;
+}
+
+.char-gallery-dialog .gallery-tile-overlay .btn {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .char-gallery-dialog .gallery-tile:hover img,
+  .char-gallery-dialog .gallery-tile-overlay {
+    transform: none;
+  }
+}
+
+:root[data-motion="off"] .char-gallery-dialog .gallery-tile:hover img,
+:root[data-motion="off"] .char-gallery-dialog .gallery-tile-overlay {
+  transform: none;
+}
+
 /* --- Purge modal ----------------------------------------------------------- */
+
+.char-purge .purge-warning {
+  padding: var(--space-4);
+  border-radius: var(--radius-xl);
+  border-color: color-mix(in srgb, var(--dialog-tone) 25%, transparent);
+  background: color-mix(in srgb, var(--dialog-tone) 6%, transparent);
+}
+
+.char-purge .is-complete {
+  align-items: center;
+}
+
+.char-purge-copy strong {
+  color: color-mix(in srgb, var(--danger) 75%, var(--fg));
+}
+
+@media (max-width: 420px) {
+  .char-purge .purge-warning {
+    flex-direction: column;
+  }
+
+  .char-transfer .char-janitor-actions {
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+}
 
 .char-purge-copy {
   display: flex;

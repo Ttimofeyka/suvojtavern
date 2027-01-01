@@ -392,8 +392,7 @@ export default function UrlImportSection(props: UrlImportSectionProps) {
           </button>
         </div>
         <span className="field-hint">
-          chub.ai character pages, bare creator/name ids, JanitorAI characters, or direct PNG and
-          JSON links.
+          For Chub, you can also enter just <strong>creator/name</strong>.
         </span>
       </div>
 

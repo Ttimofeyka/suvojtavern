@@ -5,6 +5,7 @@
 import type { DragEvent, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 import { cx } from "../../lib/cx";
+import { Sparkles } from "../ui/icons";
 
 export interface DropZoneProps {
   accept: string;
@@ -101,11 +102,15 @@ export default function DropZone(props: DropZoneProps) {
           pick(event.dataTransfer.files?.[0]);
         }}
       >
-        <span className={cx("char-dropzone-badge", over && "is-over")} aria-hidden="true">
-          {busy ? <span className="spinner" /> : props.icon}
+        <span className="char-dropzone-deck" aria-hidden="true">
+          <span className="char-dropzone-badge">
+            {busy ? <span className="spinner" /> : props.icon}
+          </span>
+          <Sparkles className="char-dropzone-spark" size={17} />
         </span>
         <span className="char-dropzone-title">
-          {busy ? (props.busyTitle ?? "Importing…") : props.title}
+          {busy ? (props.busyTitle ?? "Importing…") : over ? "Release to import" : props.title}
+          {!locked && !over && <span className="char-browse"> or browse</span>}
         </span>
         <span className="char-dropzone-hint" id={hintId}>
           {busy ? "This can take a moment." : props.hint}

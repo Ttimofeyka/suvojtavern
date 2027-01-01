@@ -24,26 +24,6 @@
  * and the two decorative pulses.
  */
 
-/* --- Launch button (lives on the Characters page, outside .studio) ---------- */
-
-.studio-launch {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-3));
-  color: var(--accent);
-  font-weight: 600;
-}
-
-@media (hover: hover) {
-  .studio-launch:hover {
-    border-color: color-mix(in srgb, var(--accent) 48%, transparent);
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
-  }
-}
-
-.studio-launch svg {
-  color: var(--accent);
-}
-
 /* --- Root overlay ---------------------------------------------------------- */
 
 .studio {
@@ -309,7 +289,90 @@
 }
 
 .studio-hero {
-  max-width: 820px;
+  position: relative;
+  isolation: isolate;
+  padding-right: 32%;
+}
+
+/* The deck scales with the header, not the viewport, so the fan stays in its
+   own gutter even when a larger type scale pushes the copy onto more lines. */
+.studio-hero::before,
+.studio-hero::after,
+.studio-hero-eyebrow::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  right: 10%;
+  top: 50%;
+  width: 13%;
+  aspect-ratio: 5 / 7;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  border-radius: 12% / 9%;
+  outline: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  outline-offset: -7px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 22%, var(--bg)), var(--bg));
+  box-shadow: var(--elev-2);
+  transform: translate(-33%, -48%) rotate(-18deg);
+  pointer-events: none;
+}
+
+.studio-hero-eyebrow::after {
+  transform: translate(34%, -47%) rotate(19deg);
+}
+
+.studio-hero::after {
+  z-index: 0;
+  background:
+    radial-gradient(ellipse at top left, var(--accent), transparent 88%),
+    color-mix(in srgb, var(--accent) 26%, var(--bg));
+  outline-color: color-mix(in srgb, var(--accent-fg) 54%, transparent);
+  box-shadow:
+    var(--elev-2),
+    0 0 60px color-mix(in srgb, var(--accent) 25%, transparent);
+  transform: translateY(-54%) rotate(-4deg);
+}
+
+.studio-hero-title::after,
+.studio-hero-title::before,
+.studio-hero-eyebrow::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  aspect-ratio: 1;
+  width: 5%;
+  right: 14%;
+  top: 46%;
+  background: var(--accent-fg);
+  clip-path: polygon(50% 0, 62% 37%, 100% 50%, 62% 63%, 50% 100%, 38% 63%, 0 50%, 38% 37%);
+  transform: translateY(-50%) rotate(-4deg);
+  pointer-events: none;
+}
+
+.studio-hero-title::before {
+  width: 3%;
+  right: 28%;
+  top: 13%;
+  background: var(--accent);
+}
+
+.studio-hero-eyebrow::before {
+  width: 2%;
+  right: 3%;
+  top: 84%;
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion="full"] .studio-hero-title::after {
+    animation: studio-glint 700ms var(--ease-spring) 180ms backwards;
+  }
+}
+
+@keyframes studio-glint {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) rotate(-60deg) scale(0.35);
+  }
 }
 
 .studio-hero-eyebrow {
@@ -454,8 +517,9 @@
 
 .studio-start-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+  align-items: stretch;
 }
 
 /* .stagger (motion-primitives.css) is display: contents; the compound
@@ -472,7 +536,8 @@
   align-items: flex-start;
   gap: var(--space-2);
   width: 100%;
-  min-height: 214px;
+  height: 100%;
+  min-height: 228px;
   overflow: hidden;
   padding: var(--space-5);
   border: var(--hairline);
@@ -482,11 +547,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    transform var(--dur-med) var(--ease-out),
-    border-color var(--dur-med) var(--ease-out),
-    box-shadow var(--dur-med) var(--ease-out),
-    background-color var(--dur-med) var(--ease-out);
+  transition: transform var(--dur-med) var(--ease-out);
 }
 
 .studio-start-tile::before {
@@ -507,20 +568,25 @@
   .studio-start-tile:hover {
     border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
     box-shadow: var(--elev-2);
-    transform: translateY(-3px);
   }
 
   .studio-start-tile:hover::before {
     opacity: 1;
   }
-
-  .studio-start-tile:hover .studio-tile-arrow span {
-    transform: translateX(4px);
-  }
 }
 
-.studio-start-tile:active {
-  transform: scale(0.99);
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]) .studio-start-tile:hover {
+    transform: translateY(-3px);
+  }
+
+  :root:not([data-motion="off"]) .studio-start-tile:hover .studio-tile-arrow span {
+    transform: translateX(4px);
+  }
+
+  :root:not([data-motion="off"]) .studio-start-tile:active {
+    transform: scale(0.99);
+  }
 }
 
 .studio-start-tile:focus-visible {
@@ -529,7 +595,9 @@
 }
 
 .studio-tile-index {
-  align-self: flex-end;
+  position: absolute;
+  top: var(--space-5);
+  right: var(--space-5);
   color: var(--fg-faint);
   font-size: var(--fs-badge);
   font-weight: 600;
@@ -1023,14 +1091,21 @@
 
 .studio-step-num {
   flex: none;
-  min-width: 18px;
-  color: var(--fg-faint);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+  color: var(--fg-muted);
   font-size: var(--fs-badge);
   font-weight: 600;
 }
 
 .studio-step-link.is-active .studio-step-num {
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .studio-step-text {
@@ -1165,6 +1240,9 @@
 }
 
 .studio-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
   color: var(--accent);
   font-size: var(--fs-badge);
@@ -1912,6 +1990,11 @@
   overflow-y: auto;
   padding: var(--space-5) var(--space-4) var(--space-6);
   border-left: var(--hairline);
+  background: radial-gradient(
+    ellipse 90% 380px at 50% 180px,
+    color-mix(in srgb, var(--accent) 16%, transparent),
+    transparent
+  );
   scrollbar-gutter: stable;
 }
 
@@ -1960,6 +2043,23 @@
 .studio-card-frame {
   width: 100%;
   perspective: 1200px;
+}
+
+/* Only fan out behind the desktop preview. The modal has tighter gutters. */
+.studio-preview-wrap .studio-card-frame::before,
+.studio-preview-wrap .studio-card-frame::after {
+  content: "";
+  position: absolute;
+  inset: 3px 4px 14%;
+  z-index: -1;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  transform: rotate(-2.5deg);
+}
+
+.studio-preview-wrap .studio-card-frame::after {
+  transform: rotate(2.5deg);
 }
 
 .studio-card {
@@ -2394,7 +2494,8 @@
   }
 
   .studio-step-num {
-    min-width: auto;
+    width: 22px;
+    height: 22px;
   }
 
   .studio-canvas {
@@ -2411,8 +2512,21 @@
     padding-inline: var(--space-4);
   }
 
+  .studio-hero-title {
+    font-size: 6.4vw;
+  }
+
   .studio-start-grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .studio-start-tile {
+    min-height: 0;
+  }
+
+  .studio-tile-desc {
+    max-width: 62ch;
   }
 
   .studio-identity-grid {
@@ -2470,8 +2584,36 @@
     padding-top: var(--space-6);
   }
 
+  .studio-hero {
+    padding-right: 0;
+  }
+
   .studio-hero-title {
-    font-size: clamp(2.5rem, 12vw, 3.5rem);
+    width: 68%;
+    font-size: clamp(1.875rem, 10vw, 3rem);
+    line-height: 1;
+    overflow-wrap: anywhere;
+  }
+
+  .studio-hero-accent {
+    display: block;
+    width: fit-content;
+    margin-left: 0;
+  }
+
+  .studio-hero::before,
+  .studio-hero::after,
+  .studio-hero-eyebrow::after,
+  .studio-hero-title::after {
+    top: 84px;
+  }
+
+  .studio-hero-title::before {
+    top: 34px;
+  }
+
+  .studio-hero-eyebrow::before {
+    top: 134px;
   }
 
   .studio-hero-desc {
@@ -2485,8 +2627,30 @@
   }
 
   .studio-start-tile {
-    min-height: 180px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px var(--space-3);
+    min-height: 0;
     padding: var(--space-4);
+  }
+
+  .studio-tile-index {
+    display: none;
+  }
+
+  .studio-tile-icon {
+    grid-row: 1 / 4;
+    width: 38px;
+    height: 38px;
+    margin-top: 0;
+  }
+
+  .studio-tile-desc {
+    max-width: none;
+  }
+
+  .studio-tile-arrow {
+    padding-top: 4px;
   }
 
   .studio-release-checklist {
@@ -2532,9 +2696,39 @@
     display: none;
   }
 
+  .studio-topbar-right {
+    width: 100%;
+    gap: 4px;
+  }
+
+  .studio-ai-trigger-label {
+    display: none;
+  }
+
   .studio-status {
     max-width: 118px;
+    margin-right: auto;
     font-size: 10px;
+  }
+
+  .studio-step-num {
+    display: none;
+  }
+
+  .studio-step-link {
+    flex: 1 0 auto;
+    min-height: 40px;
+    padding: 6px;
+    text-align: center;
+  }
+
+  .studio-rail-nav {
+    gap: 2px;
+  }
+
+  .studio-field-foot {
+    flex-wrap: wrap;
+    gap: 4px;
   }
 
   .studio-portrait {
