@@ -58,6 +58,7 @@ export interface ChatListPage {
   total: number;
   limit: number;
   offset: number;
+  next_cursor: string | null;
 }
 
 /** Default page size for the chat list; the endpoint clamps to 1..500. */
@@ -69,6 +70,7 @@ export interface ChatListParams {
   search?: string;
   limit?: number;
   offset?: number;
+  cursor?: string;
 }
 
 /** A stored message row (addMessage / editMessage responses). */
@@ -130,7 +132,9 @@ export function listChats(params?: ChatListParams): Promise<ChatListPage> {
     query.set("search", params.search);
   }
   query.set("limit", String(params?.limit ?? CHAT_PAGE_SIZE));
-  if (params?.offset !== undefined && params.offset > 0) {
+  if (params?.cursor) {
+    query.set("cursor", params.cursor);
+  } else if (params?.offset !== undefined && params.offset > 0) {
     query.set("offset", String(params.offset));
   }
   return api<ChatListPage>(`/api/chats?${query.toString()}`);
@@ -140,6 +144,10 @@ export function listChats(params?: ChatListParams): Promise<ChatListPage> {
  *  (no group when the character has no first_mes). */
 export function createChat(input: CreateChatInput): Promise<CreateChatResult> {
   return api("/api/chats", jsonInit("POST", input));
+}
+
+export function getChatSummary(id: string): Promise<ChatSummaryInfo> {
+  return api(`/api/chats/${id}/summary`);
 }
 
 export function getChat(id: string): Promise<ChatInfo> {

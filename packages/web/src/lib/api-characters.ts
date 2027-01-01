@@ -143,6 +143,11 @@ export function listCharacters(params?: CharacterListParams): Promise<CharacterL
   return api<CharacterListPage>(`/api/characters?${query.toString()}`);
 }
 
+/** The Studio shelf needs neither filter facets nor chat counts. */
+export function recentCast(): Promise<{ items: CharacterRef[] }> {
+  return api("/api/characters?sort=recent&limit=6&light=1");
+}
+
 export function getCharacter(id: string): Promise<Character> {
   return api(`/api/characters/${id}`);
 }

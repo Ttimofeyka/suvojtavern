@@ -118,6 +118,8 @@ describe("GET /api/chats/:id/messages", () => {
     const byId = new Map(list.flatMap((g) => g.variants).map((v) => [v.id, v]));
     expect(byId.get(tracked.id)?.has_tracker).toBe(true);
     expect(byId.get(untracked.id)?.has_tracker).toBe(false);
+    const page = await app.request(`/api/chats/${chatId}/messages?limit=2`);
+    expect(await page.json()).toEqual(list.slice(-2));
     // Untouched rows — the greeting's active and inactive swipes — stay false.
     const [first] = list;
     expect(first?.variants.every((variant) => variant.has_tracker === false)).toBe(true);

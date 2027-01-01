@@ -109,11 +109,15 @@ export function messagesRoutes(deps: RouteDeps): Hono {
       return c.json({ error: "Invalid message window" }, 400);
     }
     const { before, from, limit } = query.data;
-    const messages =
-      before === undefined && from === undefined && limit === undefined
-        ? deps.repos.messages.listAll(id)
-        : deps.repos.messages.listWindow(id, query.data);
-    return c.json(groupMessages(messages, deps.repos.trackers.listTrackedMessageIds(id)));
+    const full = before === undefined && from === undefined && limit === undefined;
+    const messages = full
+      ? deps.repos.messages.listAll(id)
+      : deps.repos.messages.listWindow(id, query.data);
+    const tracked = deps.repos.trackers.listTrackedMessageIds(
+      id,
+      full ? undefined : messages.map((message) => message.id),
+    );
+    return c.json(groupMessages(messages, tracked));
   });
 
   app.post("/api/chats/:id/messages", async (c) => {
@@ -146,10 +150,11 @@ export function messagesRoutes(deps: RouteDeps): Hono {
     if (!parsed.ok) {
       return c.json(parsed.error, 400);
     }
-    const seqsToInvalidate = deps.repos.messages
-      .listActive(id)
-      .filter((message) => message.seq >= parsed.value.from_seq)
-      .map((message) => message.seq);
+    const seqsToInvalidate = deps.repos.messages.listSeqsBetween(
+      id,
+      parsed.value.from_seq,
+      Number.MAX_SAFE_INTEGER,
+    );
     const deleted = deps.repos.messages.deleteFromSeq(id, parsed.value.from_seq);
     if (seqsToInvalidate.length > 0) {
       invalidateChronicleCoverage({ repos: deps.repos }, id, seqsToInvalidate);
@@ -189,9 +194,9 @@ export function messagesRoutes(deps: RouteDeps): Hono {
     // Only the tail position may switch swipes, and only when it is an
     // assistant message: changing an older turn rewrites the prompt prefix
     // (defeating provider cache reuse) and is an easy accidental swipe.
-    const tail = deps.repos.messages.listActive(message.chat_id).at(-1);
+    const tail = deps.repos.messages.getLastActive(message.chat_id);
     if (
-      tail === undefined ||
+      tail === null ||
       tail.seq !== message.seq ||
       tail.role !== "assistant" ||
       message.role !== "assistant"

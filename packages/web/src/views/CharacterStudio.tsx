@@ -39,7 +39,7 @@ import { Presence } from "../components/ui/presence";
 import { ApiError, blobUrl } from "../lib/api";
 import type { CharacterFieldKey, SeedFieldKey } from "../lib/api-character-generation";
 import { CHARACTER_FIELD_LABELS, generateCharacterSeed } from "../lib/api-character-generation";
-import type { Character, CharacterListItem } from "../lib/api-characters";
+import type { Character, CharacterRef } from "../lib/api-characters";
 import {
   createCharacter,
   getCharacter,
@@ -1059,7 +1059,7 @@ export default function CharacterStudio() {
   );
 
   const openCharacter = useCallback(
-    async (character: CharacterListItem, openMode: "edit" | "remix"): Promise<void> => {
+    async (character: CharacterRef, openMode: "edit" | "remix"): Promise<void> => {
       if (openMode === "edit") {
         // The route owns the fetch, loading state, and the shareable URL.
         navigate(`/characters/studio/${character.id}`);

@@ -194,6 +194,15 @@ export class MessagesRepository {
       .map(toMessage);
   }
 
+  /** Swipe eligibility depends only on the tail, not the entire prompt history. */
+  getLastActive(chatId: string): Message | null {
+    const row = stmt<MessageRow>(
+      this.db,
+      "SELECT * FROM messages WHERE chat_id = ? AND active = 1 ORDER BY seq DESC LIMIT 1",
+    ).get(chatId);
+    return row ? toMessage(row) : null;
+  }
+
   /** Every row of the chat (all swipes), ordered by position then creation. */
   listAll(chatId: string): Message[] {
     return stmt<MessageRow>(this.db, "SELECT * FROM messages WHERE chat_id = ? ORDER BY seq, rowid")

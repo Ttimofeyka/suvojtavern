@@ -21,7 +21,6 @@ import {
 } from "react";
 import { blobUrl } from "../../lib/api";
 import type { MessageGroup, MessageVariant } from "../../lib/api-chats";
-import { deleteMessage } from "../../lib/api-chats";
 import { renderMarkdown } from "../../lib/chat-markdown";
 import { copyText } from "../../lib/clipboard";
 import { mergeContinue } from "../../lib/continue-text";
@@ -50,10 +49,10 @@ import {
   enterDeleteFrom,
   forkFrom,
   markSummarizedAtom,
-  openChat,
   personaAvatarPathAtom,
   personaNameAtom,
   regenerate,
+  removeMessage,
   streamingChatIdAtom,
   streamTextNonEmptyAtom,
 } from "../../stores/chat";
@@ -706,23 +705,10 @@ function MessageBubbleInner({ group, isLastAssistant, enter, onLiveGrow }: Messa
     }
   };
 
-  /**
-   * The store contract has no delete action, so this calls deleteMessage
-   * directly and reloads the conversation via openChat. The endpoint removes
-   * the whole message — the target row and every other swipe at its position
-   * — so the trash deletes the message itself, never a single swipe.
-   */
   const remove = async () => {
-    const target = variant;
-    if (!target || !chatId || !window.confirm("Delete this message and all its swipes?")) {
-      return;
+    if (variant && chatId && window.confirm("Delete this message and all its swipes?")) {
+      await removeMessage(variant.id);
     }
-    try {
-      await deleteMessage(target.id);
-    } catch {
-      return; // the message stays visible when the request fails
-    }
-    openChat(chatId);
   };
 
   // Tracker viewer (the hover action's Radar): a modal, so its open flag is

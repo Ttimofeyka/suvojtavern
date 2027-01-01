@@ -20,6 +20,47 @@ interface ChatRow {
   tracker_enabled: number;
 }
 
+interface ChatListOptions {
+  characterId?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+  cursor?: Pick<Chat, "updated_at" | "id">;
+}
+
+interface ChatSummaryRow extends ChatRow {
+  character_name: string | null;
+  character_avatar_path: string | null;
+  message_count: number;
+  preview_bytes: Uint8Array | null;
+}
+
+const PREVIEW_MAX = 200;
+const previewDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+
+// Page before joining or probing messages. The two active-only probes can count
+// index entries and seek straight to the chosen swipe at the highest seq.
+// SQLite text substr stops at NUL and counts code points, not JS UTF-16 units.
+// Read at most three UTF-8 bytes per unit plus one unit of lookahead, then
+// apply the original slice in JS. A partial trailing code point is past the cap.
+const SUMMARY_SQL = `SELECT page.*, ch.name AS character_name, ch.avatar_path AS character_avatar_path,
+    (SELECT count(*) FROM messages WHERE chat_id = page.id AND active = 1) AS message_count,
+    (SELECT substr(CAST(content AS BLOB), 1, ${3 * (PREVIEW_MAX + 1)}) FROM messages
+     WHERE chat_id = page.id AND active = 1 ORDER BY seq DESC LIMIT 1) AS preview_bytes
+  FROM page LEFT JOIN characters ch ON ch.id = page.character_id`;
+
+function toChatSummary(row: ChatSummaryRow) {
+  const text = row.preview_bytes === null ? null : previewDecoder.decode(row.preview_bytes);
+  return {
+    ...toChat(row),
+    character_name: row.character_name ?? "Unknown character",
+    character_avatar_path: row.character_avatar_path,
+    message_count: row.message_count,
+    last_preview:
+      text !== null && text.length > PREVIEW_MAX ? `${text.slice(0, PREVIEW_MAX)}...` : text,
+  };
+}
+
 /** Message columns needed when copying history during a fork. */
 interface MessageCopyRow {
   id: string;
@@ -371,7 +412,7 @@ function toChat(row: ChatRow): Chat {
  * Factored out deliberately: `list` and `count` MUST see the same filter, or
  * page `total` would disagree with the returned rows.
  */
-function chatFilter(characterId?: string, search?: string) {
+function chatFilter(characterId?: string, search?: string, cursor?: ChatListOptions["cursor"]) {
   const conditions: string[] = [];
   const params: SQLQueryBindings[] = [];
   if (characterId !== undefined) {
@@ -385,7 +426,25 @@ function chatFilter(characterId?: string, search?: string) {
     );
     params.push(search.trim());
   }
+  if (cursor) {
+    conditions.push("(updated_at, id) < (?, ?)");
+    params.push(cursor.updated_at, cursor.id);
+  }
   return { where: conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "", params };
+}
+
+function chatPage({ characterId, search, cursor, limit, offset = 0 }: ChatListOptions) {
+  const { where, params } = chatFilter(characterId, search, cursor);
+  let sql = `SELECT * FROM chats${where} ORDER BY updated_at DESC, id DESC`;
+  if (limit !== undefined) {
+    sql += " LIMIT ?";
+    params.push(limit);
+    if (offset > 0) {
+      sql += " OFFSET ?";
+      params.push(offset);
+    }
+  }
+  return { sql, params };
 }
 
 /**
@@ -429,39 +488,35 @@ export class ChatsRepository {
     return row ? toChat(row) : null;
   }
 
-  /** Chats of a character, most recently updated first (rowid breaks ms ties). */
+  /** Chats of a character, most recently updated first (id breaks ms ties). */
   listByCharacter(characterId: string): Chat[] {
     return this.list({ characterId });
   }
 
-  /**
-   * Chats, newest-updated first (rowid breaks ms ties), optionally scoped to
-   * one character and paged.
-   *
-   * Omitting `characterId` lists every chat in ONE query — this replaces the
-   * old all-characters branch that ran `listByCharacter` per character and
-   * re-sorted the flattened result in JS. Paging is pushed into SQL so a page
-   * only ever materializes its own rows.
-   */
-  list(
-    options: { characterId?: string; search?: string; limit?: number; offset?: number } = {},
-  ): Chat[] {
-    const { where, params } = chatFilter(options.characterId, options.search);
-    let sql = `SELECT * FROM chats${where} ORDER BY updated_at DESC, rowid DESC`;
-    const binds = [...params];
-    if (options.limit !== undefined) {
-      sql += " LIMIT ?";
-      binds.push(options.limit);
-      // An OFFSET without a LIMIT is invalid SQLite; only append when a
-      // positive offset was requested (0 is a no-op).
-      if (options.offset !== undefined && options.offset > 0) {
-        sql += " OFFSET ?";
-        binds.push(options.offset);
-      }
-    }
+  /** Both list views use the same stable order for offset and cursor paging. */
+  list(options: ChatListOptions = {}): Chat[] {
+    const { sql, params } = chatPage(options);
     return stmt<ChatRow>(this.db, sql)
-      .all(...binds)
+      .all(...params)
       .map(toChat);
+  }
+
+  listSummaries(options: ChatListOptions) {
+    const { sql, params } = chatPage(options);
+    return stmt<ChatSummaryRow>(
+      this.db,
+      `WITH page AS (${sql}) ${SUMMARY_SQL} ORDER BY page.updated_at DESC, page.id DESC`,
+    )
+      .all(...params)
+      .map(toChatSummary);
+  }
+
+  getSummary(id: string) {
+    const row = stmt<ChatSummaryRow>(
+      this.db,
+      `WITH page AS (SELECT * FROM chats WHERE id = ?) ${SUMMARY_SQL}`,
+    ).get(id);
+    return row ? toChatSummary(row) : null;
   }
 
   /**

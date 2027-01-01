@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import type { Character, Chat, Persona } from "@suvoj/core";
+import type { Chat, Persona } from "@suvoj/core";
 import { Hono } from "hono";
 import { z } from "zod";
 import { cancelChronicleBackground } from "../chronicle/background";
@@ -11,18 +11,18 @@ import type { RouteDeps } from "../routes-deps";
 import { badRequest, parseJsonBody } from "../routes-deps";
 import { insertGreeting } from "./chats-greeting";
 
-/** Chat row plus the list-view extras (N+1 over the messages and characters
- *  repos): the client organizes chats BY CHARACTER, so every summary carries
- *  the owning character's identity alongside the message stats. */
-interface ChatSummary extends Chat {
-  character_name: string;
-  character_avatar_path: string | null;
-  message_count: number;
-  last_preview: string | null;
+// Carry both sort keys rather than looking up the boundary chat: it may have
+// been updated or deleted between requests.
+function encodeCursor(chat: Chat): string {
+  return Buffer.from(`${chat.updated_at}|${chat.id}`).toString("base64url");
 }
 
-/** Length cap (chars) for the `last_preview` of a chat list item. */
-const PREVIEW_MAX = 200;
+const cursorSchema = z
+  .base64url()
+  .max(128)
+  .transform((value) => Buffer.from(value, "base64url").toString().split("|"))
+  .pipe(z.tuple([z.iso.datetime(), z.uuid()]))
+  .transform(([updated_at, id]) => ({ updated_at, id }));
 
 /** Default page size when `?limit=` is absent. */
 const LIST_LIMIT_DEFAULT = 100;
@@ -45,10 +45,16 @@ const LIST_LIMIT_MAX = 500;
  * `{error, details}` shape. Beyond the safe-integer range the value cannot
  * identify a real row anyway, so 400 is the honest answer.
  */
-const listQuerySchema = z.object({
-  limit: z.coerce.number().int().optional(),
-  offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-});
+const listQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().optional(),
+    offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    cursor: cursorSchema.optional(),
+  })
+  .refine(({ cursor, offset }) => !cursor || !offset, {
+    path: ["offset"],
+    message: "Cannot combine a cursor with a nonzero offset",
+  });
 
 /** Empty query values count as absent, disabling that filter. */
 function nonEmpty(value: string | undefined): string | undefined {
@@ -71,33 +77,6 @@ const forkChatSchema = z.object({
   title: z.string().optional(),
 });
 
-function chatSummary(
-  deps: RouteDeps,
-  chat: Chat,
-  /** Per-request character memo so a list resolves each character once. */
-  characters: Map<string, Character | null>,
-): ChatSummary {
-  const active = deps.repos.messages.listActive(chat.id);
-  const content = active[active.length - 1]?.content ?? null;
-  let character = characters.get(chat.character_id);
-  if (character === undefined) {
-    character = deps.repos.characters.get(chat.character_id);
-    characters.set(chat.character_id, character);
-  }
-  return {
-    ...chat,
-    // Chats are deleted before their character (repo contract), so a miss is
-    // a data-integrity edge — degrade to a placeholder name rather than failing.
-    character_name: character?.name ?? "Unknown character",
-    character_avatar_path: character?.avatar_path ?? null,
-    message_count: active.length,
-    last_preview:
-      content !== null && content.length > PREVIEW_MAX
-        ? `${content.slice(0, PREVIEW_MAX)}...`
-        : content,
-  };
-}
-
 export function chatsRoutes(deps: RouteDeps): Hono {
   const app = new Hono();
 
@@ -106,6 +85,7 @@ export function chatsRoutes(deps: RouteDeps): Hono {
     const parsed = listQuerySchema.safeParse({
       limit: nonEmpty(raw.limit),
       offset: nonEmpty(raw.offset),
+      cursor: nonEmpty(raw.cursor),
     });
     if (!parsed.success) {
       return c.json(
@@ -126,14 +106,21 @@ export function chatsRoutes(deps: RouteDeps): Hono {
     // Empty `?character_id=` means "every chat", matching the other filters.
     const characterId = nonEmpty(raw.character_id);
     const search = nonEmpty(raw.search);
-    const chats = deps.repos.chats.list({ characterId, search, limit, offset });
-    // The page is already N+1 over messages; this map keeps the character
-    // lookups at one per distinct character per request instead of per chat.
-    // Paging now bounds both to the returned page's size.
-    const characters = new Map<string, Character | null>();
-    const items = chats.map((chat) => chatSummary(deps, chat, characters));
+    // The filtered total includes rows before the cursor, so use one lookahead
+    // row to determine whether there is another page.
+    const items = deps.repos.chats.listSummaries({
+      characterId,
+      search,
+      limit: limit + 1,
+      offset,
+      cursor: parsed.data.cursor,
+    });
+    const hasMore = items.length > limit;
+    if (hasMore) items.pop();
+    const last = items.at(-1);
     return c.json({
       items,
+      next_cursor: hasMore && last ? encodeCursor(last) : null,
       total: deps.repos.chats.count(characterId, search),
       limit,
       offset,
@@ -164,6 +151,11 @@ export function chatsRoutes(deps: RouteDeps): Hono {
     // Null when the character has no first_mes — the chat then starts empty.
     const greeting = insertGreeting(deps.repos, chat, character, persona);
     return c.json({ chat, greeting }, 201);
+  });
+
+  app.get("/api/chats/:id/summary", (c) => {
+    const summary = deps.repos.chats.getSummary(c.req.param("id"));
+    return summary ? c.json(summary) : c.json({ error: "chat not found" }, 404);
   });
 
   app.get("/api/chats/:id", (c) => {

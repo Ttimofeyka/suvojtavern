@@ -34,8 +34,41 @@ describe("ChatsRepository", () => {
   it("lists chats of a character, most recently updated first", () => {
     const first = chats.create({ character_id: characterId, title: "First" });
     const second = chats.create({ character_id: characterId, title: "Second" });
+    db.query("UPDATE chats SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(first.id);
     expect(chats.listByCharacter(characterId).map((c) => c.id)).toEqual([second.id, first.id]);
     expect(chats.get(first.id)?.title).toBe("First");
+  });
+
+  it("projects only active swipes and preserves JS preview boundaries", () => {
+    const chat = chats.create({ character_id: characterId });
+    expect(chats.getSummary(chat.id)).toEqual({
+      ...chat,
+      character_name: "Forky",
+      character_avatar_path: null,
+      message_count: 0,
+      last_preview: null,
+    });
+    const exact = `\uFEFF\0${"🙂".repeat(99)}`;
+    const root = messages.insertMessage(chat.id, { role: "assistant", content: exact });
+    const longer = `${"猫".repeat(199)}🙂${"猫".repeat(5000)}`;
+    const swipe = messages.addVariant(chat.id, root.id, longer);
+    expect(chats.getSummary(chat.id)?.last_preview).toBe(exact);
+    messages.setActiveVariant(swipe.id);
+    expect(chats.listSummaries({ limit: 1 })[0]).toMatchObject({
+      message_count: 1,
+      last_preview: `${longer.slice(0, 200)}...`,
+    });
+  });
+
+  it("seeks by descending id across identical timestamps", () => {
+    const ids = Array.from({ length: 4 }, () => chats.create({ character_id: characterId }).id)
+      .sort()
+      .reverse();
+    const updated_at = "2026-01-01T00:00:00.000Z";
+    db.query("UPDATE chats SET updated_at = ?").run(updated_at);
+    expect(chats.list().map((chat) => chat.id)).toEqual(ids);
+    const cursor = { updated_at, id: ids[1] as string };
+    expect(chats.listSummaries({ cursor, limit: 2 }).map((chat) => chat.id)).toEqual(ids.slice(2));
   });
 
   it("updates and deletes chats (messages cascade)", () => {
@@ -67,8 +100,8 @@ describe("ChatsRepository", () => {
     const c = chats.create({ character_id: characterId, title: "c" });
     const foreign = chats.create({ character_id: other, title: "d" });
 
-    // Newest first; rowid DESC breaks same-millisecond updated_at ties, so
-    // the order is the reverse of creation.
+    // Explicitly separate timestamps; UUID tie-breaking is not creation order.
+    db.exec("UPDATE chats SET updated_at = printf('2020-01-01T00:00:00.%03dZ', rowid)");
     expect(chats.list().map((chat) => chat.id)).toEqual([foreign.id, c.id, b.id, a.id]);
     expect(chats.list({ limit: 2 }).map((chat) => chat.id)).toEqual([foreign.id, c.id]);
     expect(chats.list({ limit: 2, offset: 2 }).map((chat) => chat.id)).toEqual([b.id, a.id]);

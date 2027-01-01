@@ -60,6 +60,7 @@ describe("migration 019 (summary budget 280)", () => {
       "summary_budget_310",
       "chronicle",
       "chronicle_threads",
+      "library_indexes",
     ]);
 
     const config = JSON.parse(settingValue(db, "memory_config") as string) as {

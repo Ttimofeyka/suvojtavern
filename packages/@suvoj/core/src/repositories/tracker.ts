@@ -152,7 +152,18 @@ export class TrackerRepository {
    * Set so the messages list flags N variants from ONE query; a per-variant
    * existence probe would read the table once per row.
    */
-  listTrackedMessageIds(chatId: string): Set<string> {
+  listTrackedMessageIds(chatId: string, windowIds?: string[]): Set<string> {
+    // For a one-position reply refresh don't materialize every snapshot id in
+    // a long chat. Drive the indexed existence checks from the requested ids.
+    if (windowIds) {
+      const hits = stmt<{ message_id: string }>(
+        this.db,
+        `SELECT value AS message_id FROM json_each(?) ids WHERE EXISTS (
+           SELECT 1 FROM tracker_snapshots t WHERE t.message_id = ids.value AND t.chat_id = ?
+         )`,
+      ).all(JSON.stringify(windowIds), chatId);
+      return new Set(hits.map((row) => row.message_id));
+    }
     const rows = stmt<{ message_id: string }>(
       this.db,
       `SELECT DISTINCT message_id FROM tracker_snapshots

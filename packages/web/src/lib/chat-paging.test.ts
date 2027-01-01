@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import type { ChatSummaryInfo } from "./api-chats";
 import { CHAT_PAGE_SIZE, listChats } from "./api-chats";
-import { mergeChatPages, nextChatPage } from "./chat-paging";
+import { mergeChatPages, upsertChat } from "./chat-paging";
 
 /** A slim chat-summary fixture; only the fields the helpers read are meaningful. */
 function row(id: string): ChatSummaryInfo {
@@ -56,25 +56,16 @@ describe("mergeChatPages", () => {
   });
 });
 
-describe("nextChatPage", () => {
-  it("reports more, the loaded boundary, and the page limit while rows remain", () => {
-    expect(nextChatPage(0, 50, 120)).toEqual({ hasMore: true, offset: 0, limit: 50 });
-  });
-
-  it("advances the offset by the loaded server rows across pages", () => {
-    expect(nextChatPage(50, 50, 120)).toEqual({ hasMore: true, offset: 50, limit: 50 });
-    // The final page asks only for what is left of the total.
-    expect(nextChatPage(100, 50, 120)).toEqual({ hasMore: true, offset: 100, limit: 20 });
-  });
-
-  it("stops once loaded reaches total", () => {
-    const page = nextChatPage(120, 50, 120);
-    expect(page.hasMore).toBe(false);
-    expect(page.offset).toBe(120);
-  });
-
-  it("stops (and never goes negative) when loaded exceeds total", () => {
-    expect(nextChatPage(130, 50, 120).hasMore).toBe(false);
+describe("upsertChat", () => {
+  it("moves the changed chat without replacing unaffected objects or duplicating hits", () => {
+    const older = row("older");
+    const newer = { ...row("newer"), updated_at: "2026-03-01" };
+    const changed = { ...row("changed"), updated_at: "2026-02-01" };
+    const result = upsertChat([newer, older, row("changed")], changed);
+    expect(result).toEqual([newer, changed, older]);
+    expect(result[0]).toBe(newer);
+    expect(result[2]).toBe(older);
+    expect(upsertChat([], changed)).toEqual([changed]);
   });
 });
 
@@ -114,6 +105,13 @@ describe("listChats", () => {
     await listChats({ search: "Sam & Jo", offset: 50 });
     expect(url()).toContain("search=Sam+%26+Jo");
     expect(url()).toContain("offset=50");
+  });
+
+  it("forwards opaque cursors instead of offsets", async () => {
+    const url = stubFetch({ items: [], total: 0 });
+    await listChats({ cursor: "A+B/==", offset: 50 });
+    expect(url()).toContain("cursor=A%2BB%2F%3D%3D");
+    expect(url()).not.toContain("offset=");
   });
 
   it("always sends limit and forwards character_id", async () => {

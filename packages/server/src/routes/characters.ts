@@ -120,19 +120,24 @@ export function charactersRoutes(deps: RouteDeps): Hono {
       tags: tags.length > 0 ? tags : undefined,
       search: nonEmpty(raw.search),
     };
-    const chatCounts = repos.chats.countsByCharacter();
-    const items = repos.characters
-      .list({ ...filters, sort: parsed.data.sort, limit, offset })
-      .map((character) => ({
+    // Studio pickers need only a continuation signal, not library-wide metadata.
+    const light = raw.light === "1";
+    const page = repos.characters.list({
+      ...filters,
+      sort: parsed.data.sort,
+      limit: light ? limit + 1 : limit,
+      offset,
+    });
+    if (light) {
+      return c.json({ items: page.slice(0, limit), limit, offset, has_more: page.length > limit });
+    }
+    const chatCounts = repos.characters.pageChatCounts(page);
+    return c.json({
+      items: page.map((character) => ({
         ...character,
         chat_count: chatCounts.get(character.id) ?? 0,
-      }));
-    return c.json({
-      items,
-      total: repos.characters.count(filters),
-      // Distinct tags across every character matching the filters (ignoring
-      // paging), so the grid's chips offer tags that only occur beyond page 1.
-      tags: repos.characters.listTags(filters),
+      })),
+      ...repos.characters.listMetadata(filters),
       limit,
       offset,
     });

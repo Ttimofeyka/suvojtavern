@@ -11,6 +11,7 @@ import type { RouteDeps } from "../routes-deps";
 import { chatsRoutes } from "./chats";
 import type { MessageGroup } from "./messages";
 
+let db: ReturnType<typeof openDatabase>;
 let app: Hono;
 let repos: ReturnType<typeof createRepositories>;
 let characterId: string;
@@ -23,7 +24,7 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
 });
 
 beforeEach(() => {
-  const db = openDatabase(":memory:");
+  db = openDatabase(":memory:");
   runMigrations(db, migrations);
   repos = createRepositories(db);
   const deps: RouteDeps = { repos, gateway: createGateway({ repos }) };
@@ -47,6 +48,7 @@ interface ChatSummary extends Chat {
 /** Envelope returned by GET /api/chats. `total` ignores limit/offset. */
 interface ChatListPage {
   items: ChatSummary[];
+  next_cursor: string | null;
   total: number;
   limit: number;
   offset: number;
@@ -140,6 +142,10 @@ describe("chat list / get / patch / delete", () => {
     expect((await query(`?character_id=${characterId}`)).items.length).toBe(1);
     expect((await query("?character_id=missing")).items).toEqual([]);
 
+    const summary = await app.request(`/api/chats/${chat.id}/summary`);
+    expect(await summary.json()).toEqual(body.items[0]);
+    expect((await app.request("/api/chats/missing/summary")).status).toBe(404);
+
     const got = (await (await app.request(`/api/chats/${chat.id}`)).json()) as Chat;
     expect(got).toMatchObject({ id: chat.id, title: "T" });
     expect((await app.request("/api/chats/missing")).status).toBe(404);
@@ -170,6 +176,7 @@ describe("chat list / get / patch / delete", () => {
 
   it("searches character names before paging and counts only matching chats", async () => {
     const older = await createChat({ character_id: characterId });
+    db.exec("UPDATE chats SET updated_at = '2020-01-01T00:00:00.000Z'");
     const newer = await createChat({ character_id: characterId });
     const other = repos.characters.create({ name: "Bob" });
     await createChat({ character_id: other.id, title: "Seraphina" });
@@ -185,12 +192,12 @@ describe("chat list / get / patch / delete", () => {
   });
 
   it("pages with limit/offset; total ignores paging", async () => {
-    // Newest-updated first; rowid DESC breaks same-millisecond ties, so the
-    // listing order is the reverse of creation order here.
+    // Pin timestamps below so this tests offset paging independently of UUID ties.
     const a = (await createChat({ character_id: characterId, title: "A" })).chat.id;
     const b = (await createChat({ character_id: characterId, title: "B" })).chat.id;
     const c = (await createChat({ character_id: characterId, title: "C" })).chat.id;
     const d = (await createChat({ character_id: characterId, title: "D" })).chat.id;
+    db.exec("UPDATE chats SET updated_at = printf('2020-01-01T00:00:00.%03dZ', rowid)");
 
     const page = async (qs: string): Promise<ChatListPage> =>
       (await (await app.request(`/api/chats${qs}`)).json()) as ChatListPage;
@@ -215,6 +222,28 @@ describe("chat list / get / patch / delete", () => {
     const filtered = await page(`?character_id=${characterId}&limit=1`);
     expect(filtered.items).toHaveLength(1);
     expect(filtered.total).toBe(4);
+  });
+
+  it("continues a filtered page even after the boundary chat disappears", async () => {
+    const ids = Array.from(
+      { length: 4 },
+      () => repos.chats.create({ character_id: characterId }).id,
+    )
+      .sort()
+      .reverse();
+    repos.chats.create({ character_id: repos.characters.create({ name: "Bob" }).id });
+    db.exec("UPDATE chats SET updated_at = '2020-01-01T00:00:00.000Z'");
+    const url = "/api/chats?search=raph&limit=2";
+    const first = (await (await app.request(url)).json()) as ChatListPage;
+    expect(first.items.map((chat) => chat.id)).toEqual(ids.slice(0, 2));
+    expect(first.next_cursor).toBeString();
+    repos.chats.delete(ids[1] as string);
+    const next = `${url}&cursor=${first.next_cursor}`;
+    const second = (await (await app.request(next)).json()) as ChatListPage;
+    expect(second.items.map((chat) => chat.id)).toEqual(ids.slice(2));
+    expect(second).toMatchObject({ total: 3, next_cursor: null });
+    expect((await app.request(`${next}&offset=1`)).status).toBe(400);
+    expect((await app.request(`${url}&cursor=bogus`)).status).toBe(400);
   });
 
   it("clamps limit and rejects an invalid limit/offset with 400", async () => {

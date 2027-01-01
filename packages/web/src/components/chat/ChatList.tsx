@@ -70,11 +70,8 @@ const groupChats = (chats: ChatSummaryInfo[]): ChatGroup[] => {
     }
     group.chats.push(chat);
   }
-  const latestActivity = (group: ChatGroup): string =>
-    group.chats.reduce((max, chat) => (chat.updated_at > max ? chat.updated_at : max), "");
-  return [...byCharacter.values()].sort((a, b) =>
-    latestActivity(b).localeCompare(latestActivity(a)),
-  );
+  // Newest-first input means first appearance already orders the groups.
+  return [...byCharacter.values()];
 };
 
 /** How a chat is referred to in labels and confirms: the character plus the
@@ -86,43 +83,44 @@ const chatLabel = (chat: ChatSummaryInfo): string => {
 
 /** Search has its own paging window: replacing chatsAtom would hide the open
  *  chat's identity and a zero-result query would unmount the sidebar itself. */
-function useChatSearch(search: string, chats: ChatSummaryInfo[]) {
-  // A store refresh (send/delete) replaces the first row. Appending a page or
-  // retaining a search hit on open leaves it intact, preserving search depth.
-  const newest = chats[0];
-  const [request, setRequest] = useState({ search, newest, offset: 0 });
+function useChatSearch(search: string, totalChats: number) {
+  // Inserts/deletes change membership; ordinary message updates do not.
+  const [request, setRequest] = useState<{
+    search: string;
+    totalChats: number;
+    cursor?: string;
+  }>({ search, totalChats });
   const [page, setPage] = useState<{
     items: ChatSummaryInfo[];
     total: number;
-    nextOffset: number;
+    nextCursor: string | null;
   }>();
   const [failed, setFailed] = useState(false);
-  if (request.search !== search || request.newest !== newest) {
-    setRequest({ search, newest, offset: 0 });
+  if (request.search !== search || request.totalChats !== totalChats) {
+    setRequest({ search, totalChats });
     setPage(undefined);
     setFailed(false);
   }
 
   useEffect(() => {
-    const { search, offset } = request;
+    const { search, cursor } = request;
     if (!search) return;
     let stale = false;
     const timer = setTimeout(
       async () => {
         try {
-          const next = await listChats({ search, offset });
+          const next = await listChats({ search, cursor });
           if (stale) return;
           setPage((prior) => ({
             items: prior ? mergeChatPages(prior.items, next.items) : next.items,
-            // Advance by server rows even if the window shifted under us.
-            nextOffset: offset + next.items.length,
-            total: next.items.length ? next.total : offset,
+            nextCursor: next.next_cursor,
+            total: next.total,
           }));
         } catch {
           if (!stale) setFailed(true);
         }
       },
-      offset ? 0 : 180,
+      cursor ? 0 : 180,
     );
     return () => {
       stale = true;
@@ -130,14 +128,14 @@ function useChatSearch(search: string, chats: ChatSummaryInfo[]) {
     };
   }, [request]);
 
-  const loading = !failed && page?.nextOffset === request.offset;
+  const loading = !failed && page?.nextCursor === request.cursor;
   return {
     page,
     failed,
     loading,
-    hasMore: !failed && page !== undefined && page.nextOffset < page.total,
+    hasMore: !failed && !!page?.nextCursor,
     loadMore: () => {
-      if (page && !loading) setRequest({ ...request, offset: page.nextOffset });
+      if (page?.nextCursor && !loading) setRequest({ ...request, cursor: page.nextCursor });
     },
     retry: () => {
       setFailed(false);
@@ -168,8 +166,7 @@ export default function ChatList() {
   // Rows should rise in only when this mount began with a skeleton phase —
   // i.e. it mounted before the store had ever settled a fetch. A cached
   // revisit starts with chatsLoaded already true, so its rows render
-  // statically: no entrance-animation replay on revisits, and none when a
-  // send-triggered refreshChats swaps in fresh row objects either. The state
+  // statically: no entrance-animation replay on revisits or updates. The state
   // captures the settled flag once, at setup — later flips of the store flag
   // must not retro-activate the animation.
   const [animate] = useState(() => !chatsLoaded);
@@ -177,8 +174,18 @@ export default function ChatList() {
 
   const [query, setQuery] = useState("");
   const search = query.trim();
-  const results = useChatSearch(search, chats);
-  const rows = search ? results.page?.items : chats;
+  const results = useChatSearch(search, chatsTotal);
+  const rows = useMemo(() => {
+    if (!search) return chats;
+    // Overlay live edits on the search window without throwing away later pages.
+    const live = new Map(chats.map((chat) => [chat.id, chat]));
+    return results.page?.items
+      .map((hit) => {
+        const row = live.get(hit.id);
+        return row && row.updated_at >= hit.updated_at ? row : hit;
+      })
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }, [search, chats, results.page]);
   const groups = useMemo(() => groupChats(rows ?? []), [rows]);
 
   const isExpanded = (characterId: string): boolean => expanded.has(characterId);
@@ -379,7 +386,7 @@ export default function ChatList() {
             {/* Pagination footer below the groups: an IntersectionObserver
                 sentinel (auto-load on scroll) plus an explicit button and a
                 "Showing X of Y" caption. `loaded` is the displayed row count
-                (the caption clamps to total itself); the pager's own offset is
+                (the caption clamps to total itself); the pager's own cursor is
                 tracked separately in the store. */}
             {groups.length > 0 ? (
               <CharacterListMore

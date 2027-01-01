@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { createRepositories, migrations, openDatabase, runMigrations } from "@suvoj/core";
 import { Hono } from "hono";
 import { createGateway } from "../gateway";
@@ -73,6 +73,27 @@ describe("POST /api/characters", () => {
 });
 
 describe("GET /api/characters", () => {
+  it("light pages preserve filters and order without counts or facets", async () => {
+    const { app, repos } = makeApp();
+    repos.characters.create({ name: "Alice", tags: ["a"] });
+    repos.characters.create({ name: "Bob", tags: ["a"] });
+    repos.characters.create({ name: "Cera" });
+    const metadata = spyOn(repos.characters, "listMetadata");
+    const counts = spyOn(repos.characters, "pageChatCounts");
+    const url = "/api/characters?light=1&limit=1&sort=created&tag=a";
+    const items = repos.characters.list({ tags: ["a"], sort: "created" });
+    for (const offset of [0, 1, 2]) {
+      expect(await (await app.request(`${url}&offset=${offset}`)).json()).toEqual({
+        items: items.slice(offset, offset + 1),
+        limit: 1,
+        offset,
+        has_more: offset === 0,
+      });
+    }
+    expect(metadata).not.toHaveBeenCalled();
+    expect(counts).not.toHaveBeenCalled();
+  });
+
   it("reports chat_count per character", async () => {
     const { app, repos } = makeApp();
     const created = await post(app, JSON.stringify({ name: "Counter" }));

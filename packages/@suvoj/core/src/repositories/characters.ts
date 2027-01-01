@@ -57,8 +57,7 @@ interface CharacterListRowDb {
 
 /** Filters accepted by both `list` and `count`, so the two cannot diverge. */
 interface CharacterFilters {
-  /** Tag names a character must ALL carry (AND): each becomes its own EXISTS
-   *  clause, so adding a tag narrows the set. An empty array is "no filter". */
+  /** Tag names a character must ALL carry (AND). An empty array is "no filter". */
   tags?: string[];
   search?: string;
 }
@@ -139,15 +138,10 @@ function buildFilters(filters: CharacterFilters): {
 } {
   const conditions: string[] = [];
   const params: SQLQueryBindings[] = [];
-  if (filters.tags !== undefined) {
-    // One EXISTS per tag, AND-combined: a character must carry every selected
-    // tag. `json_each` is per-row, so each clause is independent.
-    for (const tag of filters.tags) {
-      conditions.push(
-        "EXISTS (SELECT 1 FROM json_each(characters.tags) WHERE json_each.value = ?)",
-      );
-      params.push(tag);
-    }
+  // Each IN can seek directly to the matching ids in (tag, character_id).
+  for (const tag of new Set(filters.tags)) {
+    conditions.push("id IN (SELECT character_id FROM character_tags WHERE tag = ?)");
+    params.push(tag);
   }
   if (filters.search !== undefined && filters.search !== "") {
     conditions.push("name LIKE ? COLLATE NOCASE");
@@ -249,21 +243,58 @@ export class CharactersRepository {
    * {@link list} (ignoring paging), for the grid's filter chips. A tag that
    * only occurs beyond the loaded pages would otherwise never be offered.
    *
-   * The facet is a join against `json_each(characters.tags)` in the FROM
-   * clause — which enumerates every tag of each matching character — while
-   * {@link buildFilters}'s tag conditions stay `EXISTS (...)` subqueries
-   * scoped to `characters.tags`. Those are independent `json_each`
-   * instances (the FROM one and the subquery's), so composing the shared
-   * `WHERE` here is valid: the WHERE decides *which characters* qualify, and
-   * the join then emits all of their tags.
+   * With no filter the tag-first index alone covers the query. Otherwise
+   * select matching characters first, then include ALL their other tags.
    */
   listTags(options: CharacterFilters = {}): string[] {
     const { where, params } = buildFilters(options);
+    const scope = where ? ` WHERE character_id IN (SELECT id FROM characters${where})` : "";
     const rows = stmt<{ tag: string }>(
       this.db,
-      `SELECT DISTINCT json_each.value AS tag FROM characters, json_each(characters.tags)${where} ORDER BY 1`,
+      `SELECT DISTINCT tag FROM character_tags${scope} ORDER BY tag`,
     ).all(...params);
     return rows.map((row) => row.tag);
+  }
+
+  /** Counts are live, even on metadata cache hits. Bound the grouped lookup to
+   * the returned page rather than scanning every chat in the library. */
+  pageChatCounts(page: CharacterListRow[]): Map<string, number> {
+    if (!page.length) return new Map();
+    const rows = stmt<{ character_id: string; n: number }>(
+      this.db,
+      `SELECT character_id, COUNT(*) AS n FROM chats
+       WHERE character_id IN (${page.map(() => "?").join(",")}) GROUP BY character_id`,
+    ).all(...page.map((row) => row.id));
+    return new Map(rows.map((row) => [row.character_id, row.n]));
+  }
+
+  private metadataRevision = -1;
+  private readonly metadata = new Map<string, { total: number; tags: string[] }>();
+
+  /** Reuse across pages and sorts. Never cache uncommitted changes: after a
+   * rollback the next writer could produce the same revision with different data. */
+  listMetadata(options: CharacterFilters = {}): { total: number; tags: string[] } {
+    const compute = () => ({ total: this.count(options), tags: this.listTags(options) });
+    if (this.db.inTransaction) return compute();
+    const revision = stmt<{ revision: number }>(
+      this.db,
+      "SELECT revision FROM character_list_revision",
+    ).get()?.revision;
+    if (revision === undefined) return compute();
+    if (revision !== this.metadataRevision) {
+      this.metadata.clear();
+      this.metadataRevision = revision;
+    }
+    const key = JSON.stringify([options.search ?? "", [...new Set(options.tags)].sort()]);
+    const result = this.metadata.get(key) ?? compute();
+    // Refresh insertion order on hits; bound the number of retained searches.
+    this.metadata.delete(key);
+    this.metadata.set(key, result);
+    if (this.metadata.size > 32) {
+      const oldest = this.metadata.keys().next().value;
+      if (oldest !== undefined) this.metadata.delete(oldest);
+    }
+    return { total: result.total, tags: [...result.tags] };
   }
 
   update(id: string, patch: Partial<CharacterInput>): Character | null {

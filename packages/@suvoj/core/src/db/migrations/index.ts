@@ -25,6 +25,7 @@ import { migration019SummaryBudget280 } from "./019_summary_budget_280";
 import { migration020SummaryBudget310 } from "./020_summary_budget_310";
 import { migration021Chronicle } from "./021_chronicle";
 import { migration022ChronicleThreads } from "./022_chronicle_threads";
+import { migration023LibraryIndexes } from "./023_library_indexes";
 
 /** All schema migrations, applied by id order (see runMigrations). */
 export const migrations: readonly Migration[] = [
@@ -50,4 +51,5 @@ export const migrations: readonly Migration[] = [
   migration020SummaryBudget310,
   migration021Chronicle,
   migration022ChronicleThreads,
+  migration023LibraryIndexes,
 ];

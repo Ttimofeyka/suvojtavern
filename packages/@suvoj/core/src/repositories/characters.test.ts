@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import type { Database } from "bun:sqlite";
-import { beforeEach, describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { stmt } from "../db/sql";
 import { createTestDb } from "../test-utils";
 import { CharactersRepository } from "./characters";
@@ -18,6 +18,52 @@ beforeEach(() => {
 });
 
 describe("CharactersRepository", () => {
+  it("reuses bounded filter metadata and invalidates on committed library changes", () => {
+    const writer = new CharactersRepository(db);
+    const filters = { search: "ali", tags: ["a", "b"] };
+    const metadata = () => characters.listMetadata(filters);
+    const empty = { total: 0, tags: [] };
+    expect(metadata()).toEqual(empty);
+    const alice = writer.create({ name: "Alice", tags: ["b", "a", "b"] });
+    const count = spyOn(characters, "count");
+    const facets = spyOn(characters, "listTags");
+    metadata().tags.push("not cached");
+    expect(characters.listMetadata({ search: "ali", tags: ["b", "a", "a"] })).toEqual({
+      total: 1,
+      tags: ["a", "b"],
+    });
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(facets).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 32; i++) characters.listMetadata({ search: String(i) });
+    metadata();
+    expect(count).toHaveBeenCalledTimes(34);
+    writer.update(alice.id, { name: "Bob" });
+    expect(metadata()).toEqual(empty);
+    writer.update(alice.id, { name: "Alice", tags: ["a", "b", "c"] });
+    expect(metadata().tags).toEqual(["a", "b", "c"]);
+    expect(() =>
+      db.transaction(() => {
+        writer.update(alice.id, { tags: [] });
+        expect(metadata()).toEqual(empty);
+        throw new Error("rollback");
+      })(),
+    ).toThrow("rollback");
+    writer.update(alice.id, { tags: ["a", "b"] });
+    expect(metadata().tags).toEqual(["a", "b"]);
+    writer.delete(alice.id);
+    expect(metadata()).toEqual(empty);
+  });
+
+  it("limits grouped chat counts to the page", () => {
+    const chats = new ChatsRepository(db);
+    for (const name of ["Alice", "Bob"]) {
+      chats.create({ character_id: characters.create({ name }).id });
+    }
+    const page = characters.list({ limit: 1, offset: 1 });
+    expect([...characters.pageChatCounts(page)]).toEqual(page.map(({ id }) => [id, 1]));
+    expect(characters.pageChatCounts([]).size).toBe(0);
+  });
+
   it("round-trips a character, including JSON columns and card_raw", () => {
     const alice = characters.create({
       name: "Alice",

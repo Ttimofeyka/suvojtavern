@@ -61,7 +61,12 @@ describe("migration 020 (summary budget 310)", () => {
     setSetting(db, "memory_config", JSON.stringify(legacyConfig()));
 
     const applied = runMigrations(db, migrations);
-    expect(applied).toEqual(["summary_budget_310", "chronicle", "chronicle_threads"]);
+    expect(applied).toEqual([
+      "summary_budget_310",
+      "chronicle",
+      "chronicle_threads",
+      "library_indexes",
+    ]);
 
     const config = JSON.parse(settingValue(db, "memory_config") as string) as {
       summaries: Record<string, unknown>;

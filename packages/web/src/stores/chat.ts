@@ -11,10 +11,12 @@ import {
   CHAT_PAGE_SIZE,
   createChat,
   deleteChat,
+  deleteMessage,
   deleteMessagesFrom,
   editMessage as editMessageApi,
   forkChat,
   getChat,
+  getChatSummary,
   listChats,
   listMessages,
   updateChat,
@@ -31,7 +33,7 @@ import {
   setChatTrackerEnabled as setChatTrackerEnabledApi,
 } from "../lib/api-tracker";
 import { setActiveVariantLocal } from "../lib/chat-groups";
-import { mergeChatPages, nextChatPage } from "../lib/chat-paging";
+import { mergeChatPages, upsertChat } from "../lib/chat-paging";
 import { rememberPersonaId } from "../lib/persona-preference";
 import { streamGenerate } from "../lib/sse";
 import { clearTrackerPresence, withTrackerPresence } from "../lib/tracker-presence";
@@ -71,9 +73,7 @@ export const chatsLoadedAtom = atom(false);
 export const chatsTotalAtom = atom(0);
 // True while a follow-up page is in flight (guards concurrent load-more).
 export const chatsLoadingMoreAtom = atom(false);
-// True while another page can still be requested. Derived from the server row
-// count, not chatsAtom.length, so the open chat's retained row never marks the
-// list complete early.
+// Server cursor availability, independent of any retained search hits.
 export const chatsHasMoreAtom = atom(false);
 export const chatIdAtom = atom<string | null>(null);
 export const chatGroupsAtom = atom<MessageGroup[]>([]);
@@ -187,17 +187,15 @@ let deletingMessageTracker = false;
 // overwriting the row the user just moved to.
 let variantActivationSeq = 0;
 
-// Server rows currently loaded across the chat list's pages. Tracked apart
-// from chatsAtom because the displayed array may also hold the open chat's
-// retained row (see refreshChats); feeding that back into the next page's
-// offset would skip a real server row.
-let chatsServerRowCount = 0;
+// Keep the original boundary even if a chat is deleted or moves to the top.
+let chatsCursor: string | null = null;
+const summaryRequests = new Map<string, symbol>();
 // Bumped by every refreshChats. A load-more captures it before its request and
 // drops the response if a refresh replaced the window meanwhile.
 let chatsToken = 0;
 // True while a page-0 refresh is airborne. loadMoreChats is inert during it:
 // the refresh is about to replace the whole window, so appending at the old
-// list's offset would mix two windows.
+// list's cursor would mix two windows.
 let chatsRefreshing = false;
 
 // Last persona resolved for the open chat (id → name and avatar path).
@@ -355,8 +353,7 @@ function handleGenerateEvent(ev: GenerateEvent): void {
     // the post-stream reload below. Recording its id lets the entrance
     // choreography skip the rise-in for that group — a fresh animation on
     // content the reader just watched build up in the live bubble is the
-    // end-of-generation flicker. (The transcript itself still reconciles
-    // from the unconditional reload; this only steers the animation.)
+    // end-of-generation flicker. The id here only steers the animation.
     appStore.set(settledVariantIdsAtom, (ids) => new Set(ids).add(ev.message_id));
     // The server's post-response summarization runs BEFORE `done`, so its new
     // rows are already stored. Pull the coverage list now: the transcript's
@@ -400,8 +397,50 @@ async function fetchTranscript(id: string): Promise<(() => void) | undefined> {
   };
 }
 
-async function reloadTranscript(id: string): Promise<void> {
-  (await fetchTranscript(id))?.();
+/** Commit against the same loaded range the write started from. A prepend is
+ *  harmless (patch the latest array), but a competing write or reopen may have
+ *  replaced the same seq. In that case, or on a missing target, recover from
+ *  server truth rather than guessing at a gap/reused position. */
+async function patchTranscript(
+  id: string,
+  request: number,
+  patch: (groups: MessageGroup[]) => MessageGroup[] | undefined,
+): Promise<void> {
+  if (appStore.get(chatIdAtom) !== id) return;
+  const next = request === transcriptRequest ? patch(appStore.get(chatGroupsAtom)) : undefined;
+  if (!next || (next.length === 0 && appStore.get(chatHasOlderAtom))) {
+    // Deleting the entire visible page must reveal the previous page.
+    await loadChatData(id);
+    return;
+  }
+  ++transcriptRequest;
+  appStore.set(chatGroupsAtom, next);
+}
+
+/** A successful generation names the persisted swipe, not its full group.
+ *  One tail position includes its siblings, tracker flags and metadata. */
+async function settleReply(
+  id: string,
+  request: number,
+  messageId: string | undefined,
+  append: boolean,
+): Promise<void> {
+  if (appStore.get(chatIdAtom) !== id) return;
+  const tail = messageId ? await listMessages(id, { limit: 1 }).catch(() => undefined) : undefined;
+  await patchTranscript(id, request, (groups) => {
+    const reply = tail?.[0];
+    const last = groups.at(-1);
+    if (!reply || reply.active_id !== messageId || reply.role !== "assistant") return;
+    if (append) {
+      if (reply.seq === (last?.seq ?? 0) + 1) return [...groups, reply];
+    } else if (
+      last &&
+      reply.seq === last.seq &&
+      reply.variants.some((variant) => variant.id === last.active_id)
+    ) {
+      return [...groups.slice(0, -1), reply];
+    }
+  });
 }
 
 export async function loadOlderMessages(): Promise<number> {
@@ -462,8 +501,8 @@ const loadChatData = (id: string) =>
 
 /** Reloads the open chat's summary rows alone — the transcript keeps its
  *  groups. Called after the drawer's summarize/import actions so the
- *  coverage (and the ghost marks reading it) catches up; the delete flows
- *  already go through loadChatData, which refetches both. */
+ *  coverage (and the ghost marks reading it) catches up. Message mutations
+ *  that invalidate coverage use the same refresh. */
 export const refreshSummaries = (): Promise<void> => {
   const id = appStore.get(chatIdAtom);
   if (id === null) {
@@ -498,6 +537,31 @@ export const refreshTracker = (id: string) =>
     }
   });
 
+/** Keep the loaded pages and their cursor. Only an overlapping first-page
+ * replacement or a failed reconciliation needs a fresh listing. A delete
+ * cancels any outstanding read of the same summary. */
+export async function refreshChatSummary(id: string, created = false): Promise<void> {
+  const request = Symbol();
+  summaryRequests.set(id, request);
+  try {
+    const row = await getChatSummary(id);
+    if (summaryRequests.get(id) !== request || row.id !== id) return;
+    if (chatsRefreshing || !appStore.get(chatsLoadedAtom)) {
+      await refreshChats();
+      return;
+    }
+    if (created && !appStore.get(chatsAtom).some((chat) => chat.id === id)) {
+      ++chatsToken;
+      appStore.set(chatsTotalAtom, (total) => total + 1);
+    }
+    appStore.set(chatsAtom, (rows) => upsertChat(rows, row));
+  } catch {
+    if (summaryRequests.get(id) === request) await refreshChats();
+  } finally {
+    if (summaryRequests.get(id) === request) summaryRequests.delete(id);
+  }
+}
+
 export const refreshChats = (): Promise<void> => {
   const token = ++chatsToken;
   chatsRefreshing = true;
@@ -511,9 +575,7 @@ export const refreshChats = (): Promise<void> => {
     // INVARIANT: several components resolve the open chat's character identity
     // via `chats.find(row => row.id === chatId)`. Page 0 is only the newest
     // window, so an older open chat may sort past it — keep its prior row
-    // rather than letting it vanish from the atom. The retained row is display
-    // only: chatsServerRowCount counts the server rows alone, so it can never
-    // skew the next page's offset.
+    // rather than letting it vanish from the atom. The cursor is unaffected.
     const openId = appStore.get(chatIdAtom);
     const current = appStore.get(chatsAtom);
     const items =
@@ -523,13 +585,10 @@ export const refreshChats = (): Promise<void> => {
             const prior = current.find((row) => row.id === openId);
             return prior === undefined ? page.items : [...page.items, prior];
           })();
-    chatsServerRowCount = page.items.length;
+    chatsCursor = page.next_cursor;
     appStore.set(chatsAtom, items);
     appStore.set(chatsTotalAtom, page.total);
-    appStore.set(
-      chatsHasMoreAtom,
-      nextChatPage(chatsServerRowCount, CHAT_PAGE_SIZE, page.total).hasMore,
-    );
+    appStore.set(chatsHasMoreAtom, !!chatsCursor);
   }).then(() => {
     // Only the newest refresh opens the gate; a superseded one must not while
     // the newer request is still airborne.
@@ -553,35 +612,22 @@ export const loadMoreChats = (): Promise<void> =>
     if (chatsRefreshing || appStore.get(chatsLoadingMoreAtom)) {
       return;
     }
-    const { hasMore, limit, offset } = nextChatPage(
-      chatsServerRowCount,
-      CHAT_PAGE_SIZE,
-      appStore.get(chatsTotalAtom),
-    );
-    if (!hasMore) {
+    if (!chatsCursor) {
       return;
     }
     const token = chatsToken;
     appStore.set(chatsLoadingMoreAtom, true);
     try {
-      const page = await listChats({ limit, offset });
+      const page = await listChats({ cursor: chatsCursor });
       // A refresh replaced the window while this page was airborne; appending
-      // it now would mix two windows and corrupt the offset.
+      // it now would mix two windows and corrupt the cursor.
       if (token !== chatsToken) {
         return;
       }
-      // Advance by the rows the server returned (not by the deduped display
-      // count): each page occupies that many server positions.
-      chatsServerRowCount += page.items.length;
+      chatsCursor = page.items.length ? page.next_cursor : null;
       appStore.set(chatsAtom, mergeChatPages(appStore.get(chatsAtom), page.items));
       appStore.set(chatsTotalAtom, page.total);
-      appStore.set(
-        chatsHasMoreAtom,
-        // An empty page means the offset window ran out (e.g. a deletion
-        // shifted the boundary); latch off instead of re-requesting forever.
-        page.items.length > 0 &&
-          nextChatPage(chatsServerRowCount, CHAT_PAGE_SIZE, page.total).hasMore,
-      );
+      appStore.set(chatsHasMoreAtom, !!chatsCursor);
     } finally {
       appStore.set(chatsLoadingMoreAtom, false);
     }
@@ -620,7 +666,7 @@ export const openChat = (id: string, summary?: ChatSummaryInfo) =>
     // A search hit can be outside the loaded window. Keep its identity available
     // to the transcript just like a retained row, without advancing the pager.
     if (summary?.id === id && !appStore.get(chatsAtom).some((row) => row.id === id)) {
-      appStore.set(chatsAtom, [...appStore.get(chatsAtom), summary]);
+      appStore.set(chatsAtom, (rows) => upsertChat(rows, summary));
     }
     // Arm the transcript skeleton only when switching chats: a re-open of the
     // chat already on screen keeps its rows rather than blinking a placeholder
@@ -674,7 +720,7 @@ export const newChat = async (characterId: string, personaId?: string): Promise<
     // A new chat makes its persona the one the next new chat starts from. An
     // omitted persona is a no-op, so the previous memory is kept.
     rememberPersonaId(personaId ?? null);
-    await refreshChats();
+    await refreshChatSummary(result.chat.id, true);
     await openChat(result.chat.id);
     return result.chat.id;
   } catch (err) {
@@ -695,7 +741,14 @@ export const setChatPersona = (personaId: string | null): Promise<void> =>
     if (id === null) {
       return;
     }
-    await updateChat(id, { persona_id: personaId });
+    const updated = await updateChat(id, { persona_id: personaId });
+    const prior = appStore.get(chatsAtom).find((row) => row.id === id);
+    if (prior && !chatsRefreshing && !summaryRequests.has(id)) {
+      appStore.set(chatsAtom, (rows) => upsertChat(rows, { ...prior, ...updated }));
+    } else {
+      await refreshChatSummary(id);
+    }
+    if (appStore.get(chatIdAtom) !== id) return;
     // Remember the pick for the next new chat; a null clear is a no-op by
     // design (see persona-preference), so clearing this chat never forgets.
     rememberPersonaId(personaId);
@@ -703,7 +756,6 @@ export const setChatPersona = (personaId: string | null): Promise<void> =>
     // fetch shouldn't keep painting the old one on the chat meanwhile.
     appStore.set(personaNameAtom, null);
     appStore.set(personaAvatarPathAtom, null);
-    await refreshChats();
     await loadPersonaInfo(id);
   });
 
@@ -772,6 +824,8 @@ async function runGenerate(id: string, input: GenerateInput): Promise<void> {
     appStore.set(chatErrorAtom, null);
     appStore.set(chatTrackerNoticeAtom, null);
   }
+  const request = transcriptRequest;
+  let persistedId: string | undefined;
   let failed = false;
   try {
     await streamGenerate(id, input, {
@@ -779,6 +833,8 @@ async function runGenerate(id: string, input: GenerateInput): Promise<void> {
       onEvent: (event) => {
         if (event.type === "error") {
           failed = true;
+        } else if (event.type === "done") {
+          persistedId = event.message_id;
         }
         if (appStore.get(chatIdAtom) === id || event.type === "delta") {
           handleGenerateEvent(event);
@@ -814,11 +870,15 @@ async function runGenerate(id: string, input: GenerateInput): Promise<void> {
       // draining first keeps a smooth style from popping the un-typed
       // remainder into view at the settle. Instant styles resolve at once.
       await revealCompletion();
-      // Reconcile from server truth on every settle, success or failure:
-      // groups land before the held stream text clears (nothing flashes),
-      // and a failed run still picks up anything persisted on the way down
-      // (e.g. summaries written while the prompt was being assembled).
-      await loadChatData(id);
+      // Missing done (abort, error or transport loss) takes the recovery path:
+      // even then the server may have persisted a reply or summary.
+      const append = appStore.get(chatStreamModeAtom) === "append";
+      if (!append && persistedId && appStore.get(chatIdAtom) === id) {
+        // Regenerate and continue can invalidate the previous tail's state.
+        if (isSeqCovered(list.at(-1)?.seq ?? 0)) void refreshSummaries();
+        void refreshTracker(id);
+      }
+      await settleReply(id, request, failed ? undefined : persistedId, append);
       // The done-event id is deliberately NOT dropped here: the transcript's
       // entrance memo reads it during React's render of the groups set above,
       // and a clear in this same run of microtasks can beat that render (see
@@ -845,7 +905,7 @@ async function runGenerate(id: string, input: GenerateInput): Promise<void> {
       resetStreamText();
       appStore.set(streamingChatIdAtom, null);
     }
-    void refreshChats();
+    if (appStore.get(chatsAtom).some((row) => row.id === id)) void refreshChatSummary(id);
   }
 }
 
@@ -857,14 +917,16 @@ async function runGenerate(id: string, input: GenerateInput): Promise<void> {
 export const sendMessage = (content: string, onAccepted?: () => void) =>
   withSendOperation(async (id) => {
     if (content.trim() !== "") {
+      const request = transcriptRequest;
       const message = await addMessage(id, {
         role: "user",
         content,
         name: appStore.get(personaNameAtom) ?? undefined,
       });
-      if (appStore.get(chatIdAtom) === id) {
-        appStore.set(chatGroupsAtom, (groups) => [
-          ...groups.filter((group) => group.seq !== message.seq),
+      await patchTranscript(id, request, (groups) => {
+        if (message.seq !== (groups.at(-1)?.seq ?? 0) + 1) return;
+        return [
+          ...groups,
           {
             seq: message.seq,
             role: message.role,
@@ -872,8 +934,8 @@ export const sendMessage = (content: string, onAccepted?: () => void) =>
             active_id: message.id,
             variants: [{ ...message, has_tracker: false }],
           },
-        ]);
-      }
+        ];
+      });
     }
     onAccepted?.();
     await runGenerate(id, {});
@@ -892,30 +954,35 @@ export const activateVariant = (messageId: string) =>
     const token = ++variantActivationSeq;
     // Flip the active swipe locally FIRST so the row can slide to fresh content
     // without waiting on the network (MessageBubble fires this without awaiting).
-    if (id !== null) {
-      appStore.set(chatGroupsAtom, setActiveVariantLocal(appStore.get(chatGroupsAtom), messageId));
-    }
+    if (id === null) return;
+    const request = ++transcriptRequest;
+    const before = appStore.get(chatGroupsAtom);
+    const optimistic = setActiveVariantLocal(before, messageId);
+    appStore.set(chatGroupsAtom, optimistic);
     try {
       await activateMessage(messageId);
-      if (id !== null && token === variantActivationSeq && appStore.get(chatIdAtom) === id) {
-        await reloadTranscript(id);
-        // A tracker snapshot is attached to the swipe row, so switching
-        // variants swaps which snapshot the panel shows (and the server
-        // injects). Refresh it alongside the transcript.
-        await refreshTracker(id);
-      }
     } catch (err) {
-      // Persist failed: the optimistic flip is wrong — restore server truth.
-      // Only when this is still the newest activation for the still-open chat.
-      if (id !== null && token === variantActivationSeq && appStore.get(chatIdAtom) === id) {
-        try {
-          await reloadTranscript(id);
-        } catch {
-          // keep current
+      // Restore locally even if the recovery read also fails offline.
+      if (token === variantActivationSeq && appStore.get(chatIdAtom) === id) {
+        if (request === transcriptRequest && appStore.get(chatGroupsAtom) === optimistic) {
+          appStore.set(chatGroupsAtom, before);
         }
+        await Promise.all([loadChatData(id), refreshTracker(id)]);
       }
       throw err;
     }
+    if (token !== variantActivationSeq) return;
+    void refreshChatSummary(id);
+    if (appStore.get(chatIdAtom) !== id) return;
+    // The activation response confirms exactly the optimistic update. A
+    // concurrent change, however, might have replaced that position.
+    const tail = appStore.get(chatGroupsAtom).at(-1);
+    if (request !== transcriptRequest || tail?.active_id !== messageId) {
+      await loadChatData(id);
+    } else if (isSeqCovered(tail.seq)) {
+      void refreshSummaries();
+    }
+    await refreshTracker(id);
   });
 
 /** Rewrites one swipe's text in place — any role, the chosen variant only
@@ -926,12 +993,43 @@ export const activateVariant = (messageId: string) =>
 export const editMessage = (messageId: string, content: string): Promise<boolean> =>
   attempt(async () => {
     const id = appStore.get(chatIdAtom);
-    await editMessageApi(messageId, content);
-    if (id !== null) {
-      await reloadTranscript(id);
-    }
+    const request = transcriptRequest;
+    const updated = await editMessageApi(messageId, content);
+    if (id === null) return true;
+    void refreshChatSummary(id);
+    await patchTranscript(id, request, (groups) => {
+      const group = groups.find((row) => row.seq === updated.seq);
+      const target = group?.variants.find((variant) => variant.id === messageId);
+      if (!group || !target || updated.id !== messageId || updated.chat_id !== id) return;
+      // A no-op save deliberately retains both tracker and summary coverage.
+      if (target.content === updated.content) return groups;
+      if (target.has_tracker) void refreshTracker(id);
+      if (isSeqCovered(group.seq)) void refreshSummaries();
+      const variants = group.variants.map((variant) =>
+        variant === target ? { ...variant, content: updated.content, has_tracker: false } : variant,
+      );
+      return groups.map((row) => (row === group ? { ...group, variants } : row));
+    });
     return true;
   }).then((ok) => ok === true);
+
+/** The trash endpoint removes every swipe at one position without renumbering. */
+export const removeMessage = (messageId: string) =>
+  attempt(async () => {
+    const id = appStore.get(chatIdAtom);
+    if (id === null) return;
+    const request = transcriptRequest;
+    await deleteMessage(messageId);
+    void refreshChatSummary(id);
+    if (appStore.get(chatIdAtom) !== id) return;
+    await patchTranscript(id, request, (groups) => {
+      const next = groups.filter((row) => !row.variants.some((v) => v.id === messageId));
+      return next.length < groups.length ? next : undefined;
+    });
+    if (appStore.get(chatIdAtom) === id) {
+      await Promise.all([refreshTracker(id), refreshSummaries()]);
+    }
+  });
 
 export const forkFrom = (messageId: string) =>
   attempt(async () => {
@@ -940,8 +1038,8 @@ export const forkFrom = (messageId: string) =>
       return;
     }
     const result = await forkChat(id, messageId);
+    await refreshChatSummary(result.id, true);
     await openChat(result.id);
-    await refreshChats();
   });
 
 export const removeChat = (id: string) =>
@@ -954,7 +1052,12 @@ export const removeChat = (id: string) =>
       // just cleared) and skips — so clear it here alongside the chat id.
       appStore.set(chatGroupsLoadingAtom, false);
     }
-    await refreshChats();
+    summaryRequests.delete(id);
+    if (chatsRefreshing) return refreshChats();
+    ++chatsToken;
+    appStore.set(chatsAtom, (rows) => rows.filter((row) => row.id !== id));
+    appStore.set(chatsTotalAtom, (total) => Math.max(0, total - 1));
+    if (!appStore.get(chatsAtom).length && chatsCursor) await loadMoreChats();
   });
 
 /** Enters delete-from mode at `seq` — or, while already in it, moves the
@@ -981,15 +1084,26 @@ export const performDeleteFrom = (): Promise<void> =>
     }
     deletingFrom = true;
     try {
-      await deleteMessagesFrom(id, seq);
-      await loadChatData(id);
+      const request = transcriptRequest;
+      const { deleted } = await deleteMessagesFrom(id, seq);
+      await patchTranscript(id, request, (groups) => {
+        const index = groups.findIndex((group) => group.seq === seq);
+        if (index < 0) return;
+        // The endpoint counts swipe rows, not positions. A count mismatch
+        // means another writer changed the tail behind this window.
+        const count = groups.slice(index).reduce((n, group) => n + group.variants.length, 0);
+        if (count === deleted) return groups.slice(0, index);
+      });
+      if (appStore.get(chatIdAtom) === id) await refreshSummaries();
       // The tracker payload is keyed per message and survives the transcript
       // reload, so without this the drawer would keep rendering a snapshot
       // for a message that no longer exists (and its trash icon would target
       // a dead id). refreshTracker's own lost-open guard drops a raced result.
       await refreshTracker(id);
-      await refreshChats();
-      appStore.set(deleteFromSeqAtom, null);
+      await refreshChatSummary(id);
+      if (appStore.get(chatIdAtom) === id && appStore.get(deleteFromSeqAtom) === seq) {
+        appStore.set(deleteFromSeqAtom, null);
+      }
     } finally {
       deletingFrom = false;
     }
@@ -1229,6 +1343,7 @@ export function useChatStore() {
     stop,
     activateVariant,
     editMessage,
+    removeMessage,
     forkFrom,
     removeChat,
     enterDeleteFrom,
@@ -1266,6 +1381,7 @@ export const chatActions = {
   stop,
   activateVariant,
   editMessage,
+  removeMessage,
   forkFrom,
   removeChat,
   enterDeleteFrom,

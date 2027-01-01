@@ -6,8 +6,8 @@ import { motion } from "motion/react";
 import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { blobUrl } from "../../lib/api";
-import type { CharacterListItem } from "../../lib/api-characters";
-import { listCharacters } from "../../lib/api-characters";
+import type { CharacterListItem, CharacterRef } from "../../lib/api-characters";
+import { listCharacters, recentCast } from "../../lib/api-characters";
 import { cx } from "../../lib/cx";
 import { riseVariants, staggerContainer, useAppMotion } from "../../lib/motion";
 import { Drama, Feather, FileImage, Plus, Search, Users, WandSparkles } from "../ui/icons";
@@ -27,7 +27,7 @@ interface StudioStartProps {
   onDiscardResume: () => void;
   onBlank: () => void;
   /** Fetches the full card and enters the studio. Throws on failure. */
-  onOpenCharacter: (character: CharacterListItem, mode: "edit" | "remix") => Promise<void>;
+  onOpenCharacter: (character: CharacterRef, mode: "edit" | "remix") => Promise<void>;
   /** Opens the editor with a seed concept field and AI marks available. */
   onSeed: () => void;
   /** Hides the AI entry points when generation is off in Settings. */
@@ -57,7 +57,7 @@ function StudioAvatar(props: {
 export default function StudioStart(props: StudioStartProps) {
   const app = useAppMotion();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [recent, setRecent] = useState<CharacterListItem[] | null>(null);
+  const [recent, setRecent] = useState<CharacterRef[] | null>(null);
   const [recentError, setRecentError] = useState<string | null>(null);
   const [recentBusyId, setRecentBusyId] = useState<string | null>(null);
   const [recentOpenError, setRecentOpenError] = useState<string | null>(null);
@@ -66,7 +66,7 @@ export default function StudioStart(props: StudioStartProps) {
     setRecentError(null);
     setRecent(null);
     let cancelled = false;
-    listCharacters({ sort: "recent", limit: 6 })
+    recentCast()
       .then((page) => {
         if (!cancelled) {
           setRecent(page.items);
@@ -84,7 +84,7 @@ export default function StudioStart(props: StudioStartProps) {
 
   useEffect(loadRecent, [loadRecent]);
 
-  const openRecent = (character: CharacterListItem): void => {
+  const openRecent = (character: CharacterRef): void => {
     if (recentBusyId !== null) {
       return;
     }

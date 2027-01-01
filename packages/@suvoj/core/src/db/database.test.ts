@@ -34,7 +34,9 @@ describe("database", () => {
       .map((row) => row.name);
     expect(tables).toEqual([
       "character_images",
+      "character_list_revision",
       "character_lorebooks",
+      "character_tags",
       "characters",
       "chats",
       "chronicle_dossiers",

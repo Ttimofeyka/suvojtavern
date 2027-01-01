@@ -41,7 +41,7 @@ it("upgrades existing recaps, refreshes FTS and preserves custom Chronicle promp
     quotes: ['Hero: "Pineapple"'],
     content_hash: "talk",
   });
-  expect(runMigrations(db, migrations)).toEqual(["chronicle_threads"]);
+  expect(runMigrations(db, migrations)).toEqual(["chronicle_threads", "library_indexes"]);
   expect(repos.chronicle.listRecaps(chat.id)[0]?.thread_updates).toEqual([]);
   expect(repos.chronicle.searchEventsFts(chat.id, "Pineapple")).toHaveLength(1);
   expect(repos.settings.get("memory_config")).toEqual({
