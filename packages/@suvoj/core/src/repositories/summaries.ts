@@ -102,6 +102,24 @@ export class SummariesRepository {
       .map(toSummary);
   }
 
+  /** An LLM call can outlive an edit, invalidation, or another summarizer.
+   * Compare by id, not order: newly created rows may fill older gaps. */
+  matchesSnapshot(chatId: string, rows: readonly Summary[]): boolean {
+    const current = this.list(chatId);
+    if (current.length !== rows.length) return false;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return current.every((row) => {
+      const source = byId.get(row.id);
+      return (
+        source !== undefined &&
+        source.level === row.level &&
+        source.seq_from === row.seq_from &&
+        source.seq_to === row.seq_to &&
+        source.summary === row.summary
+      );
+    });
+  }
+
   /**
    * Summaries of ANY level whose `[seq_from, seq_to]` range includes at
    * least one of `seqs` (a single seq or a set — a contiguous

@@ -432,6 +432,50 @@ describe("summaries prompting, markers, and layer promotion (manual route)", () 
     expect(prompt).not.toContain("Hello!"); // covered → never verbatim again
   });
 
+  it("discards a pending summary when its source changes and retries from fresh text", async () => {
+    const { app, repos, bodies, chatId } = await setup(4, (call) => {
+      if (call === 1) {
+        const first = repos.messages.listActive(chatId)[0];
+        if (!first) throw new Error("missing greeting");
+        repos.messages.editMessageContent(first.id, "Corrected greeting");
+      }
+      return sseText(call === 1 ? "stale" : "fresh");
+    });
+    repos.settings.set("memory_config", { summaries: { chunk_size: 2, summarize_after: 1 } });
+    const run = () => app.request(`/api/chats/${chatId}/summarize`, jsonInit("POST", {}));
+    expect((await run()).status).toBe(200);
+    expect(repos.summaries.list(chatId)).toEqual([]);
+    expect(bodies).toHaveLength(1);
+    expect((await run()).status).toBe(200);
+    expect(userPromptOf(bodies[1])).toContain("Corrected greeting");
+    expect(repos.summaries.list(chatId).map((row) => row.summary)).toEqual(["fresh", "fresh"]);
+  });
+
+  it("repairs each gap with only earlier snippets, before applying the context budget", async () => {
+    const { app, repos, bodies, chatId } = await setup(4, () => sseText("repair"));
+    repos.settings.set("memory_config", { summaries: { chunk_size: 2, summarize_after: 1 } });
+    for (const seq of [1, 3]) {
+      repos.summaries.create(chatId, {
+        level: 0,
+        seq_from: seq,
+        seq_to: seq,
+        tokens: 1,
+        summary: seq === 1 ? "past" : "future ".repeat(3000),
+      });
+    }
+    const res = await app.request(`/api/chats/${chatId}/summarize`, jsonInit("POST", {}));
+    expect(res.status).toBe(200);
+    expect(bodies).toHaveLength(2);
+    expect(userPromptOf(bodies[0])).toContain("<prior_context>past</prior_context>");
+    expect(userPromptOf(bodies[1])).toContain("<prior_context>future ");
+    expect(repos.summaries.list(chatId).map((row) => [row.seq_from, row.seq_to])).toEqual([
+      [1, 1],
+      [2, 2],
+      [3, 3],
+      [4, 4],
+    ]);
+  });
+
   it("never feeds a stored marker row back as chunk prior context", async () => {
     // Chunks 1 and 2 are answered with the marker; chunk 3's prompt must
     // not carry it into <prior_context> (the template's own instruction

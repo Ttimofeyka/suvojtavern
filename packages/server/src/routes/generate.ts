@@ -99,6 +99,11 @@ export function generateRoutes(deps: RouteDeps): Hono {
       return c.json({ error: "Chat not found" }, 404);
     }
 
+    // Bind the reply before any async preparation, including tracker calls.
+    // Only read the last position, not the entire transcript, for both checks.
+    const activeTail = () =>
+      deps.repos.messages.listWindow(chatId, { limit: 1 }).find((row) => row.active);
+    const promptTail = activeTail();
     c.header("Content-Type", "text/event-stream");
     c.header("Cache-Control", "no-cache");
     return stream(c, async (s) => {
@@ -368,12 +373,26 @@ export function generateRoutes(deps: RouteDeps): Hono {
               : body.value.continue === true
                 ? "continue"
                 : "append";
+          // A swipe can change id without changing text; an edit can do the
+          // reverse. Keep the successful check and persistence synchronous.
+          const preReplyTail = activeTail();
+          if (
+            preReplyTail?.id !== promptTail?.id ||
+            preReplyTail?.content !== promptTail?.content
+          ) {
+            await s.write(
+              encodeSseEvent({
+                type: "error",
+                message: "Chat changed during generation. Reply not saved. Please retry.",
+              }),
+            );
+            return;
+          }
           // Chronicle deferral: a swipe/regenerate/continue (or an empty
           // send with no fresh user turn) invalidates a window but must NOT
           // re-extract it after this reply — repeated swipes would otherwise
           // pay one memory call per swipe. The dirty window stays uncovered
           // and is picked up on the NEXT real user turn's post-response tail.
-          const preReplyTail = deps.repos.messages.listActive(chatId).at(-1);
           const chronicleUserTurn =
             body.value.regenerate !== true &&
             body.value.continue !== true &&

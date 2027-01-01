@@ -364,6 +364,11 @@ async function rollUp(
     }
     const group = rollable.slice(0, config.snippets_per_promotion);
     const text = await summarize(group.map((row) => row.summary).join("\n\n"));
+    // Don't resurrect invalidated summaries or assemble a prompt from the
+    // old coverage map if the source changed during the model call.
+    if (!repo.matchesSnapshot(chatId, rows)) {
+      throw new Error("Chat memory changed during summarization. Please retry.");
+    }
     return repo.create(chatId, {
       level: level + 1,
       seq_from: group[0]?.seq_from ?? 1,

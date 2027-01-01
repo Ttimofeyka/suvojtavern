@@ -9,6 +9,7 @@ import { createGateway } from "../gateway";
 import type { RouteDeps } from "../routes-deps";
 import { chatsRoutes } from "./chats";
 import { generateRoutes } from "./generate";
+import { persistAssistantMessage } from "./generate-helpers";
 import { messagesRoutes } from "./messages";
 
 const sse = (): Response =>
@@ -69,6 +70,56 @@ async function setup(): Promise<{
 }
 
 describe("POST /api/chats/:id/generate (continue)", () => {
+  it("drops only the continued swipe's tracker snapshot", async () => {
+    const { app, repos, characterId } = await setup();
+    const chatRes = await app.request(
+      "/api/chats",
+      jsonInit("POST", { character_id: characterId }),
+    );
+    const { chat } = (await chatRes.json()) as { chat: { id: string } };
+    const greetings = repos.messages.listAll(chat.id);
+    for (const greeting of greetings) {
+      repos.trackers.create(chat.id, {
+        message_id: greeting.id,
+        data: { location: "old scene" },
+        schema_key: "default",
+      });
+    }
+
+    const res = await app.request(
+      `/api/chats/${chat.id}/generate`,
+      jsonInit("POST", { continue: true }),
+    );
+    const done = parseEvents(await res.text()).find((event) => event.type === "done");
+    expect(done?.content).toBe("Hello! Hi there");
+    expect(repos.trackers.listTrackedMessageIds(chat.id)).toEqual(
+      new Set(greetings.filter((row) => !row.active).map((row) => row.id)),
+    );
+  });
+
+  it("keeps the tracker snapshot when the continuation leaves the text unchanged", async () => {
+    const { app, repos, characterId } = await setup();
+    const chatRes = await app.request(
+      "/api/chats",
+      jsonInit("POST", { character_id: characterId }),
+    );
+    const { chat } = (await chatRes.json()) as { chat: { id: string } };
+    // Trailing whitespace means even the separator is empty.
+    const message = repos.messages.insertMessage(chat.id, {
+      role: "assistant",
+      content: "Half a ",
+    });
+    const snapshot = repos.trackers.create(chat.id, {
+      message_id: message.id,
+      data: { location: "same scene" },
+      schema_key: "default",
+    });
+
+    const result = persistAssistantMessage(repos, chat.id, "Aria", "", "continue");
+    expect(result).toEqual({ id: message.id, content: message.content });
+    expect(repos.trackers.getForMessage(message.id)).toEqual(snapshot);
+  });
+
   it("drops summaries covering the continued position", async () => {
     const { app, repos, characterId } = await setup();
     const chatRes = await app.request(

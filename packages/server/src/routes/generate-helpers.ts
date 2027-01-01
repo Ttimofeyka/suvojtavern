@@ -268,10 +268,13 @@ export function persistAssistantMessage(
       // happen; the check keeps the function total and lets a surprise fall
       // back to the append path instead of throwing.
       if (merged) {
-        // The continued text changes this position's content, so any summary
-        // covering it is stale (same rule as a manual message edit).
-        invalidateSummaryCoverage({ repos }, chatId, [merged.seq]);
-        invalidateChronicleCoverage({ repos }, chatId, [merged.seq]);
+        // Like a manual edit, invalidate only when the stored text changed:
+        // regex rules or edit hooks can turn a continuation into a no-op.
+        if (merged.content !== last.content) {
+          repos.trackers.deleteForMessage(merged.id);
+          invalidateSummaryCoverage({ repos }, chatId, [merged.seq]);
+          invalidateChronicleCoverage({ repos }, chatId, [merged.seq]);
+        }
         return { id: merged.id, content: merged.content };
       }
     }

@@ -547,6 +547,31 @@ RULES:
       expect(result.summary?.text).toBe(wrapDefault("a\n\nb"));
     });
 
+    it("does not restore invalidated coverage from an in-flight roll-up", async () => {
+      const chatId = seedChat(4, "one");
+      for (const seq of [1, 2]) {
+        repos.summaries.create(chatId, {
+          level: 0,
+          seq_from: seq,
+          seq_to: seq,
+          summary: "old",
+          tokens: 1,
+        });
+      }
+      await expect(
+        summariesStrategy.apply(repos.messages.listActive(chatId), 1, {
+          chatId,
+          config: { snippets_per_promotion: 2 },
+          summaries: repos.summaries,
+          summarizeFn: async () => {
+            repos.summaries.deleteIntersecting(chatId, 1);
+            return "stale";
+          },
+        }),
+      ).rejects.toThrow("Chat memory changed");
+      expect(repos.summaries.listIntersecting(chatId, 1)).toEqual([]);
+    });
+
     it("excludes marker rows from roll-up batches", async () => {
       const chatId = seedChat(8, "one");
       repos.summaries.create(chatId, {

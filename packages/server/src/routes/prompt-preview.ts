@@ -81,6 +81,9 @@ function readOnlySummaries(repo: SummariesRepository): SummariesRepository {
   let synthetic = 0;
   return {
     list: (chatId: string) => repo.list(chatId),
+    // Preview has no upstream wait or persistent writes. Its synthetic
+    // roll-ups intentionally diverge from the stored snapshot.
+    matchesSnapshot: () => true,
     get: (id: string) => repo.get(id),
     listIntersecting: (chatId: string, seqs: number | readonly number[]) =>
       repo.listIntersecting(chatId, seqs),

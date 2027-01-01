@@ -56,7 +56,7 @@ interface Setup {
 
 /** Fresh app + a chat whose only message is the active greeting, plus a
  *  request-capturing fetch (`bodies[0]` is the generation). */
-async function setup(): Promise<Setup> {
+async function setup(onFetch?: () => void): Promise<Setup> {
   const db = openDatabase(":memory:");
   runMigrations(db, migrations);
   const repos = createRepositories(db);
@@ -68,6 +68,7 @@ async function setup(): Promise<Setup> {
   const fetchImpl = Object.assign(
     async (_url: unknown, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      onFetch?.();
       return sse();
     },
     { preconnect: () => {} },
@@ -91,6 +92,40 @@ async function setup(): Promise<Setup> {
   };
   return { app, repos, bodies, chatId: chat.id, greetingId: greeting.active_id };
 }
+
+describe("POST /api/chats/:id/generate (stale reply)", () => {
+  for (const change of ["append", "edit", "swipe", "delete"] as const) {
+    it(`rejects persistence after a concurrent ${change}`, async () => {
+      // Mutate inside the upstream stub: the prompt is already sent but no
+      // reply has landed. Even an identical-text swipe is a different target.
+      let expected: ReturnType<Setup["repos"]["messages"]["listAll"]> = [];
+      const { app, repos, chatId, greetingId } = await setup(() => {
+        if (change === "append") {
+          repos.messages.insertMessage(chatId, { role: "user", content: "New turn" });
+        } else if (change === "edit") {
+          repos.messages.editMessageContent(greetingId, "Edited greeting");
+        } else if (change === "swipe") {
+          const swipe = repos.messages.addVariant(chatId, greetingId, GREETING);
+          repos.messages.setActiveVariant(swipe.id);
+        } else {
+          repos.messages.deleteMessageGroup(greetingId);
+        }
+        expected = repos.messages.listAll(chatId);
+      });
+      const res = await app.request(
+        `/api/chats/${chatId}/generate`,
+        jsonInit("POST", { regenerate: change === "swipe", continue: change === "edit" }),
+      );
+      const events = parseEvents(await res.text());
+      expect(events.at(-1)).toMatchObject({
+        type: "error",
+        message: expect.stringContaining("Chat changed during generation"),
+      });
+      expect(events.some((event) => event.type === "done")).toBe(false);
+      expect(repos.messages.listAll(chatId)).toEqual(expected);
+    });
+  }
+});
 
 describe("POST /api/chats/:id/generate (regenerate)", () => {
   it("drops summaries covering the replaced position", async () => {

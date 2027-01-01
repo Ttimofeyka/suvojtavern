@@ -388,6 +388,20 @@ describe("uncoveredChunks", () => {
     expect(chunks.map((chunk) => chunk.map((m) => m.seq))).toEqual([[5, 7, 8]]);
   });
 
+  it("never joins partial chunks across existing coverage, even in fullOnly mode", () => {
+    const history = [1, 2, 3, 4, 5, 6, 7].map(message);
+    const rows = [summary(2, 3)];
+    const cfg = config({ chunk_size: 2, summarize_after: 1 });
+    expect(uncoveredChunks(history, rows, cfg).map((c) => c.map((m) => m.seq))).toEqual([
+      [1],
+      [4, 5],
+      [6],
+    ]);
+    expect(uncoveredChunks(history, rows, cfg, { fullOnly: true })).toEqual([
+      [message(4), message(5)],
+    ]);
+  });
+
   it("drops the trailing partial chunk in fullOnly mode", () => {
     const history = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(message);
     const rows: Summary[] = [];
