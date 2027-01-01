@@ -49,7 +49,13 @@ export interface ChronicleEventDto {
 
 export interface ChronicleDossierFact {
   fact: string;
-  status: "active" | "stale";
+  status: "active" | "stale" | "superseded" | "expired" | "invalidated";
+  transitions?: Array<{
+    status: string;
+    reason: string;
+    source_seqs: number[];
+    source_lost?: boolean;
+  }>;
   source_seqs: number[];
   source_event_ids: string[];
 }
@@ -134,7 +140,15 @@ export interface ChronicleExtractionStatus {
   window_size: number;
 }
 
+type ThreadStatus = "open" | "resolved" | "failed" | "abandoned";
+
 export interface ChronicleResponse {
+  threads: Array<{
+    id: string;
+    title: string;
+    status: ThreadStatus;
+    history: Array<{ seq: number; status: ThreadStatus; reason: string }>;
+  }>;
   state: ChronicleStateDto;
   current_story_time: {
     label: string;
@@ -178,17 +192,43 @@ export interface ChronicleEventPatch {
   quotes?: string[];
 }
 
-export function getChronicle(chatId: string): Promise<ChronicleResponse> {
-  return api(`/api/chats/${encodeURIComponent(chatId)}/chronicle`);
+export const sections = ["events", "threads", "recaps", "dossiers", "failures"] as const;
+export type Section = (typeof sections)[number];
+export interface ChroniclePage extends ChronicleResponse {
+  pagination: {
+    counts: Record<Section, number>;
+    total: number;
+    page: number;
+    pages: number;
+    characters: string[];
+    locations: string[];
+  };
 }
 
-export function getChronicleStatus(chatId: string): Promise<
+export function getChroniclePage(
+  chatId: string,
+  params: string,
+  signal: AbortSignal,
+): Promise<ChroniclePage> {
+  return api(`/api/chats/${encodeURIComponent(chatId)}/chronicle?${params}`, { signal });
+}
+
+export function getFailureRanges(
+  chatId: string,
+): Promise<Pick<ChronicleFailureDto, "seq_from" | "seq_to">[]> {
+  return api(`/api/chats/${encodeURIComponent(chatId)}/chronicle/failures?ranges=1`);
+}
+
+export function getChronicleStatus(
+  chatId: string,
+  signal?: AbortSignal,
+): Promise<
   ChronicleRebuildStatus & {
     estimate: ChronicleEstimate;
     extraction_status: ChronicleExtractionStatus;
   }
 > {
-  return api(`/api/chats/${encodeURIComponent(chatId)}/chronicle/status`);
+  return api(`/api/chats/${encodeURIComponent(chatId)}/chronicle/status`, { signal });
 }
 
 export function updateChronicleEvent(

@@ -2,8 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { useAtomValue } from "jotai";
 import type { PluginInfo } from "../../../lib/api-plugins";
 import type { PluginTrackerContributions } from "../../../lib/tracker-config";
+import { memoryTabAtom } from "../../../stores/chat";
 import { useDrawerStore } from "../../../stores/drawer";
 import { usePlugins } from "../../../stores/plugins";
 import { ChevronDown, ChevronUp } from "../../ui/icons";
@@ -19,6 +21,7 @@ import { ChevronDown, ChevronUp } from "../../ui/icons";
  */
 export default function DrawerTabsCard() {
   const drawer = useDrawerStore();
+  const memoryTab = useAtomValue(memoryTabAtom);
   const { plugins } = usePlugins();
 
   /** Plugin-contributed drawer tabs with their owning plugin's name. */
@@ -37,7 +40,7 @@ export default function DrawerTabsCard() {
 
   /** Every tab id that can appear in the drawer right now (deduped). */
   const availableIds = (): string[] => {
-    const ids = ["tracker", "summaries"];
+    const ids = ["tracker", memoryTab.id];
     for (const tab of pluginTabs()) {
       if (!ids.includes(tab.id)) {
         ids.push(tab.id);
@@ -51,8 +54,8 @@ export default function DrawerTabsCard() {
     if (id === "tracker") {
       return "Tracker";
     }
-    if (id === "summaries") {
-      return "Summaries";
+    if (id === memoryTab.id) {
+      return memoryTab.label;
     }
     const tab = pluginTabs().find((entry) => entry.id === id);
     return tab === undefined ? id : `${tab.label} — ${tab.owner}`;

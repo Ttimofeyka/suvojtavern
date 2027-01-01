@@ -58,6 +58,7 @@ Return ONE strict JSON object and nothing else (no prose, no markdown fences). T
     }
   ],
   "recap": "Short prose recap of this window.",
+  "thread_updates": [{ "thread_id": "ID from known_threads", "status": "resolved", "seq": 102, "reason": "Debt repaid in full." }],
   "dossier_patches": [
     {
       "kind": "npc",
@@ -66,8 +67,8 @@ Return ONE strict JSON object and nothing else (no prose, no markdown fences). T
       "summary": "",
       "operations": [
         { "op": "add", "fact": "...", "source_seqs": [101] },
-        { "op": "remove", "match": "..." },
-        { "op": "update", "match": "...", "fact": "...", "source_seqs": [101] }
+        { "op": "remove", "match": "...", "status": "expired", "reason": "The agreement ended.", "source_seqs": [101] },
+        { "op": "update", "match": "...", "fact": "...", "reason": "Mira changed jobs.", "source_seqs": [101] }
       ]
     }
   ]
@@ -77,16 +78,20 @@ Rules:
 - Preserve exact names, numbers, items, titles, dates, durations, and short verbatim quotes.
 - Every entry in "quotes" MUST be formatted as Speaker: "exact wording" using the speaker's name, a colon, then the verbatim quote in double quotes (escape inner double quotes). Never emit an unattributed quote; if the speaker is unknown, omit the quote.
 - Output 0 to N atomic events; filler scenes may produce none.
+- Put ONLY new, still unresolved goals, promises, debts or mysteries in event.open_threads as short, specific titles. Do not repeat known threads. Record a new obligation or related dispute separately, not as a reopening.
+- For known_threads that change, copy the ID into thread_updates with the supporting message seq and reason. Use resolved (success), failed, abandoned, or open (reopen the SAME thread when a closure is undone). Otherwise return []. Update corresponding dossier facts too. Never infer closure from silence.
 - Write human-readable values in the same language as the chat; JSON keys stay English.
 - Never invent facts. Use "unknown" or omit a field rather than guessing.
 - Dossier kinds are: npc, relationship, promise_debt, timeline, location, faction, item.
-- Dossier patches are deltas: add new facts, remove or update superseded facts. Do not rewrite the whole dossier.
+- Dossier patches are deltas. Add independent facts. When a fact changes, update the matching active fact to supersede it. Remove with status expired if it ended without a replacement, or invalidated if proven false. Never retire a fact just because it is not mentioned.
+- Copy the precise old fact into match. Cite source_seqs for each operation and give a short reason for each transition. Keep temporary facts out of the dossier summary.
 - Only include events and facts supported by the window messages.`;
 
 export const DEFAULT_CHRONICLE_EXTRACTION_USER_PROMPT = `<story_time_range>{{time_range}}</story_time_range>
 <previous_window_time>{{previous_time}}</previous_window_time>
 <previous_recap>{{previous_recap}}</previous_recap>
 <known_dossiers>{{dossiers}}</known_dossiers>
+<known_threads>{{threads}}</known_threads>
 <passage>{{story_txt}}</passage>
 
 Extract the durable events, a short prose recap, and dossier patches for <passage>. Follow the JSON schema exactly.`;
@@ -175,6 +180,16 @@ export const softClockSchema = z.object({
 });
 export type SoftClock = z.infer<typeof softClockSchema>;
 
+export const threadUpdateSchema = z
+  .object({
+    thread_id: z.string().trim().min(1),
+    status: z.enum(["open", "resolved", "failed", "abandoned"]),
+    seq: z.number().int().positive(),
+    reason: z.string().trim().min(1),
+  })
+  .strict();
+export type ThreadUpdate = z.infer<typeof threadUpdateSchema>;
+
 export const recapInputSchema = z.object({
   seq_from: z.number().int().min(1),
   seq_to: z.number().int().min(1),
@@ -188,6 +203,7 @@ export const recapInputSchema = z.object({
 export type RecapInput = z.input<typeof recapInputSchema>;
 
 export const recapSchema = recapInputSchema.extend({
+  thread_updates: z.array(threadUpdateSchema).default([]),
   id: z.string(),
   chat_id: z.string(),
   created_at: z.string(),
@@ -234,9 +250,28 @@ export const chronicleEventSchema = eventInputSchema.extend({
 });
 export type ChronicleEvent = z.infer<typeof chronicleEventSchema>;
 
+const factStatusSchema = z.enum(["active", "superseded", "expired", "invalidated"]);
+
 export const dossierFactSchema = z.object({
   fact: z.string().min(1),
-  status: z.enum(["active", "stale"]).default("active"),
+  // Legacy stale facts were never injected. Treat them as expired, not live.
+  status: z
+    .union([factStatusSchema, z.literal("stale").transform(() => "expired" as const)])
+    .default("active"),
+  lineage_id: z.string().optional(),
+  // Append-only audit trail. Transition evidence is not evidence for the old fact.
+  transitions: z
+    .array(
+      z.object({
+        status: factStatusSchema,
+        reason: z.string(),
+        source_seqs: z.array(z.number().int()),
+        source_event_ids: z.array(z.string()),
+        // A retracted source must never come back merely because its seq is reused.
+        source_lost: z.boolean().optional(),
+      }),
+    )
+    .optional(),
   source_seqs: z.array(z.number().int()).default([]),
   source_event_ids: z.array(z.string()).default([]),
 });
@@ -346,11 +381,16 @@ const dossierPatchOperationSchema = z.discriminatedUnion("op", [
     .object({
       op: z.literal("remove"),
       match: z.string().min(1),
+      status: z.enum(["expired", "invalidated"]).optional(),
+      reason: z.string().optional(),
+      source_seqs: z.array(z.number().int()).default([]),
+      source_event_ids: z.array(z.string()).default([]),
     })
     .strict(),
   z
     .object({
       op: z.literal("update"),
+      reason: z.string().optional(),
       match: z.string().min(1),
       fact: z.string().min(1),
       source_seqs: z.array(z.number().int()).default([]),
@@ -378,6 +418,7 @@ export const extractionResultSchema = z
     events: z.array(extractionEventSchema).default([]),
     recap: z.string(),
     dossier_patches: z.array(dossierPatchSchema).default([]),
+    thread_updates: z.array(threadUpdateSchema).default([]),
   })
   .strict();
 export type ExtractionResult = z.infer<typeof extractionResultSchema>;

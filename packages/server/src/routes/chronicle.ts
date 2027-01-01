@@ -6,9 +6,9 @@ import {
   type ChronicleConfig,
   type ChronicleDossier,
   type ChronicleEvent,
-  type ChronicleFailure,
   type ChronicleRecap,
   chronicleConfigSchema,
+  chronicleThreads,
   eventContentHash,
   resolveStoryTime,
 } from "@suvoj/core";
@@ -48,8 +48,124 @@ function recapDTO(recap: ChronicleRecap) {
   return recap;
 }
 
-function failureDTO(failure: ChronicleFailure) {
-  return failure;
+const pageQuery = z.object({
+  section: z.enum(["events", "threads", "recaps", "dossiers", "failures"]),
+  page: z.coerce.number().int().default(1),
+  q: z.string().trim().toLowerCase().default(""),
+  character: z.string().optional(),
+  location: z.string().optional(),
+  min_importance: z.coerce.number().int().min(1).max(10).default(1),
+});
+
+const pageSize = 20;
+
+function inspectorSections(
+  repo: RouteDeps["repos"]["chronicle"],
+  chatId: string,
+  recaps: ChronicleRecap[],
+  failureCount: number,
+  query?: z.infer<typeof pageQuery>,
+) {
+  const events = repo.listEventDetails(chatId);
+  // Always project threads before filtering: later windows may resolve earlier openings.
+  const threads = chronicleThreads(events, recaps);
+  const dossiers = !query || query.section === "dossiers" ? repo.listDossierDetails(chatId) : [];
+  const failures = !query || query.section === "failures" ? repo.listFailures(chatId) : [];
+  if (!query) return { events, threads, recaps, dossiers, failures };
+
+  const { section, q, character, location, min_importance } = query;
+  const matches = (...fields: (string | null)[]) => fields.join(" ").toLowerCase().includes(q);
+  const filtered = {
+    events:
+      section === "events"
+        ? events.filter(
+            (e) =>
+              e.importance >= min_importance &&
+              (!character || e.characters.includes(character)) &&
+              (!location || e.locations.includes(location)) &&
+              (!q ||
+                matches(
+                  e.summary,
+                  e.event_type,
+                  ...e.characters,
+                  ...e.locations,
+                  ...e.items,
+                  ...e.keywords,
+                  ...e.open_threads,
+                  ...e.quotes,
+                  ...e.concepts,
+                  e.cause,
+                  e.result,
+                  e.time_label,
+                  e.time_from,
+                  e.time_to,
+                  e.time_gap,
+                )),
+          )
+        : [],
+    threads:
+      section === "threads"
+        ? threads.filter(
+            (t) =>
+              !q || matches(t.title, t.status, ...t.history.flatMap((h) => [h.status, h.reason])),
+          )
+        : [],
+    recaps:
+      section === "recaps"
+        ? recaps.filter(
+            (r) =>
+              !q ||
+              matches(
+                r.recap,
+                r.time_label,
+                r.time_from,
+                r.time_to,
+                r.time_gap,
+                ...r.thread_updates.map((u) => u.reason),
+              ),
+          )
+        : [],
+    dossiers: dossiers.filter(
+      (d) =>
+        !q ||
+        matches(
+          d.name,
+          d.kind,
+          d.summary,
+          ...d.aliases,
+          ...d.facts.flatMap((f) => [
+            f.fact,
+            f.status,
+            ...(f.transitions ?? []).map((t) => t.reason),
+          ]),
+        ),
+    ),
+    failures: failures.filter((f) => !q || matches(f.kind, f.error, f.raw_output)),
+  };
+  const total = filtered[section].length;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(pages, Math.max(1, query.page));
+  const offset = (page - 1) * pageSize;
+  // Read the timeline from the end without reversing rows within a page.
+  const end = section === "events" ? total - offset : offset + pageSize;
+  return {
+    ...filtered,
+    [section]: filtered[section].slice(Math.max(0, end - pageSize), end),
+    pagination: {
+      page,
+      pages,
+      total,
+      counts: {
+        events: events.length,
+        threads: threads.length,
+        recaps: recaps.length,
+        dossiers: section === "dossiers" ? dossiers.length : repo.countDossiers(chatId),
+        failures: failureCount,
+      },
+      characters: [...new Set(events.flatMap((e) => e.characters))].sort(),
+      locations: [...new Set(events.flatMap((e) => e.locations))].sort(),
+    },
+  };
 }
 
 /** Explicit PATCH schema (no defaults — absent fields keep their stored value). */
@@ -94,15 +210,15 @@ export function chronicleRoutes(deps: RouteDeps): Hono {
     if (!deps.repos.chats.get(chatId)) {
       return c.json({ error: "Chat not found" }, 404);
     }
+    const query =
+      c.req.query("section") === undefined ? undefined : pageQuery.safeParse(c.req.query());
+    if (query && !query.success) return c.json(badRequest("Invalid Chronicle page query"), 400);
     const config = chronicleConfigFor(deps.repos);
     const state = deps.repos.chronicle.getState(chatId);
     const history = deps.repos.messages.listActive(chatId);
     const currentSeq = history[history.length - 1]?.seq ?? 1;
     const currentTime = resolveStoryTime(deps.repos, chatId, currentSeq, config);
     const recaps = deps.repos.chronicle.listRecaps(chatId);
-    const events = deps.repos.chronicle.listEvents(chatId);
-    const dossiers = deps.repos.chronicle.listDossiers(chatId);
-    const failures = deps.repos.chronicle.listFailures(chatId);
     const estimate = estimateChronicleRebuild(deps.repos, chatId, config);
     const extractionStatus = chronicleExtractionStatus(deps.repos, chatId, config);
     const coveredFrom = recaps.length > 0 ? Math.min(...recaps.map((r) => r.seq_from)) : null;
@@ -128,10 +244,13 @@ export function chronicleRoutes(deps: RouteDeps): Hono {
         covered_from: coveredFrom,
         covered_to: coveredTo,
       },
-      recaps: recaps.map(recapDTO),
-      events: events.map(eventDTO),
-      dossiers: dossiers.map(dossierDTO),
-      failures: failures.map(failureDTO),
+      ...inspectorSections(
+        deps.repos.chronicle,
+        chatId,
+        recaps,
+        extractionStatus.failures,
+        query?.data,
+      ),
       estimate,
       extraction_status: extractionStatus,
       rebuild,
@@ -352,6 +471,8 @@ export function chronicleRoutes(deps: RouteDeps): Hono {
     if (!deps.repos.chats.get(chatId)) {
       return c.json({ error: "Chat not found" }, 404);
     }
+    if (c.req.query("ranges") === "1")
+      return c.json(deps.repos.chronicle.listFailureRanges(chatId));
     return c.json(deps.repos.chronicle.listFailures(chatId));
   });
 

@@ -6,11 +6,14 @@ import type {
   ChronicleConfig,
   ChronicleDossier,
   ChronicleRecap,
+  DossierFact,
   DossierPatchInput,
+  DossierPatchOperationInput,
   ExtractionEvent,
   ExtractionResult,
 } from "../schema/chronicle";
-import { applyDossierOperation } from "./dedupe";
+import { newId } from "../util";
+import { applyDossierOperation, isNearDuplicate, normalizeText } from "./dedupe";
 
 /**
  * Pure prompt/render helpers for Chronicle: extraction prompt rendering,
@@ -34,11 +37,12 @@ export interface ChronicleExtractionPromptInput {
   previousTimeLabel: string | null;
   previousTimeGap: string | null;
   dossiers: ReadonlyArray<ChronicleDossier>;
+  threads?: string;
   playerName?: string;
 }
 
 const TEMPLATE_PLACEHOLDER_PATTERN =
-  /\{\{(time_range|previous_time|previous_recap|dossiers|story_txt|player_name)\}\}/g;
+  /\{\{(time_range|previous_time|previous_recap|dossiers|threads|story_txt|player_name)\}\}/g;
 
 /**
  * Single-pass placeholder substitution: values are inserted verbatim and
@@ -101,6 +105,7 @@ export function renderExtractionPrompt(
     previous_time: previousTime,
     previous_recap: input.previousRecap ?? "(none)",
     dossiers: renderDossierContext(input.dossiers),
+    threads: input.threads || "(none)",
     story_txt: renderStoryText(input.messages),
   };
   if (input.playerName) {
@@ -210,11 +215,66 @@ export function normalizeExtractedEvents(
   });
 }
 
+/**
+ * Keep the legacy single-operation helper's destructive contract for callers
+ * wanting just a live projection. Here, run it only against active versions:
+ * archived facts must never absorb new evidence or match a later correction.
+ */
+function applyFactTransition(
+  facts: DossierFact[],
+  operation: DossierPatchOperationInput,
+): DossierFact[] {
+  const active = facts.filter((fact) => fact.status === "active");
+  if (operation.op === "add") {
+    const next = applyDossierOperation(active, operation);
+    let index = 0;
+    return facts
+      .map((fact) => (fact.status === "active" ? (next[index++] ?? fact) : fact))
+      .concat(next.slice(active.length));
+  }
+  const match = normalizeText(operation.match);
+  if (!match) return facts;
+  // Preserve the legacy whole-word phrase fallback without matching partial
+  // names. Prefer an exact quotation when several facts contain that phrase.
+  const matches = active.filter(
+    (fact) =>
+      isNearDuplicate(fact.fact, match) || ` ${normalizeText(fact.fact)} `.includes(` ${match} `),
+  );
+  const exact = matches.find((fact) => normalizeText(fact.fact) === match);
+  const target = exact ?? matches[0];
+  const evidence = {
+    source_seqs: operation.source_seqs ?? [],
+    source_event_ids: operation.source_event_ids ?? [],
+  };
+  if (
+    operation.op === "update" &&
+    (!target || normalizeText(target.fact) === normalizeText(operation.fact))
+  ) {
+    return applyFactTransition(facts, { op: "add", fact: operation.fact, ...evidence });
+  }
+  const status = operation.op === "update" ? "superseded" : (operation.status ?? "expired");
+  const reason =
+    operation.reason?.trim() ||
+    (operation.op === "update" ? `Replaced by: ${operation.fact}` : "Removed by dossier patch");
+  const lineage = target?.lineage_id ?? newId();
+  for (const fact of matches) {
+    if ((operation.op === "update" || exact) && fact !== target) continue;
+    fact.lineage_id ??= fact === target ? lineage : newId();
+    fact.status = status;
+    fact.transitions = [...(fact.transitions ?? []), { status, reason, ...evidence }];
+  }
+  if (operation.op === "update") {
+    facts.push({ fact: operation.fact, status: "active", lineage_id: lineage, ...evidence });
+  }
+  return facts;
+}
+
 /** Applies dossier patches to existing dossiers in memory (no persistence). */
 export function applyDossierPatches(
   existing: ReadonlyArray<ChronicleDossier>,
   patches: ReadonlyArray<DossierPatchInput>,
   eventIdsBySeq?: ReadonlyMap<number, string[]>,
+  windowSeq?: number,
 ): Array<{
   existingId: string | null;
   kind: ChronicleDossier["kind"];
@@ -264,19 +324,22 @@ export function applyDossierPatches(
       current.summary = patch.summary;
     }
     for (const operation of patch.operations ?? []) {
-      const withIds =
-        operation.op === "remove"
-          ? operation
-          : {
-              ...operation,
-              source_event_ids: [
-                ...new Set([
-                  ...(operation.source_event_ids ?? []),
-                  ...(operation.source_seqs ?? []).flatMap((seq) => eventIdsBySeq?.get(seq) ?? []),
-                ]),
-              ],
-            };
-      current.facts = applyDossierOperation(current.facts, withIds);
+      // Old extraction templates supplied no evidence for removals. Tie those
+      // changes to the window so invalidating it still undoes the transition.
+      const seqs =
+        operation.source_seqs?.length || operation.op === "add" || windowSeq === undefined
+          ? (operation.source_seqs ?? [])
+          : [windowSeq];
+      current.facts = applyFactTransition(current.facts, {
+        ...operation,
+        source_seqs: [...new Set(seqs)].sort((a, b) => a - b),
+        source_event_ids: [
+          ...new Set([
+            ...(operation.source_event_ids ?? []),
+            ...seqs.flatMap((seq) => eventIdsBySeq?.get(seq) ?? []),
+          ]),
+        ],
+      });
     }
     byKey.set(key, current);
   }

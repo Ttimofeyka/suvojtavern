@@ -40,7 +40,7 @@ describe("migration 021 (chronicle)", () => {
     const db = openDatabase(":memory:");
     runMigrations(db, preTwentyOne);
     expect(stmt(db, "SELECT COUNT(*) AS n FROM characters").get()).toEqual({ n: 0 });
-    expect(runMigrations(db, migrations)).toEqual(["chronicle"]);
+    expect(runMigrations(db, migrations)).toEqual(["chronicle", "chronicle_threads"]);
     expect(runMigrations(db, [migration021Chronicle])).toEqual([]);
     db.close();
   });

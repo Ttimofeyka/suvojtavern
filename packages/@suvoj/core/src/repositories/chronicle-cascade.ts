@@ -11,9 +11,9 @@ import type { Repositories } from "./index";
  * A recap/event stands for a `[seq_from, seq_to]` window. When a message
  * position disappears (all swipes gone) or its content changes (edit,
  * continue, swipe activation), every Chronicle window intersecting that
- * position is dropped with its events and FTS rows, dossier facts sourced
- * only from it are removed, and the position becomes uncovered so the next
- * background extraction re-processes it.
+ * position is dropped with its events and FTS rows. Dossier versions sourced
+ * only there are invalidated and their predecessors restored, leaving the
+ * position uncovered so the next background extraction re-processes it.
  */
 
 export interface ChronicleCascadeOptions {

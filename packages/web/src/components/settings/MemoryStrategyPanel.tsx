@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { useSetAtom } from "jotai";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { getSettings, putSettings } from "../../lib/api";
@@ -9,6 +10,7 @@ import type { Profile } from "../../lib/api-profiles";
 import { listProfiles } from "../../lib/api-profiles";
 import { cx } from "../../lib/cx";
 import { riseVariants, useAppMotion } from "../../lib/motion";
+import { memoryStrategyAtom } from "../../stores/chat";
 import { RotateCcw } from "../ui/icons";
 import { Presence } from "../ui/presence";
 import "../../styles/memory.css";
@@ -288,6 +290,8 @@ export default function MemoryStrategyPanel() {
     loadConfig();
   }, [loadConfig]);
 
+  const publishStrategy = useSetAtom(memoryStrategyAtom);
+
   /** Selecting a strategy persists it immediately (the classic radio pattern). */
   const selectStrategy = async (id: StrategyId): Promise<void> => {
     if (switching || saving) {
@@ -300,6 +304,7 @@ export default function MemoryStrategyPanel() {
     setError(null);
     try {
       await putSettings({ memory_strategy: id });
+      publishStrategy(id);
       setNote("Saved");
     } catch (err) {
       // The PUT failed — put the radio back where the server still is.
@@ -393,6 +398,7 @@ export default function MemoryStrategyPanel() {
             : chronicleCurrent.embedding_model,
       };
       const saved = await putSettings({ memory_strategy: strategy, memory_config: config });
+      publishStrategy(strategy);
       // Refresh the raw snapshot from the response so a later save merges
       // over fresh server state, not the one loaded at mount.
       setRawConfig(isRecord(saved.memory_config) ? saved.memory_config : config);

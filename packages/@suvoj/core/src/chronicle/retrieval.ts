@@ -192,7 +192,8 @@ export function scoreDossier(
   const dense = opts.dense ?? 0;
   const bm25 = bm25Normalized(opts.bm25);
   const entityMatch = entityMatchScore([dossier.name, ...dossier.aliases], query);
-  const openThread = dossier.kind === "promise_debt" ? 1 : 0;
+  // A debt dossier is historical evidence, not proof of an outstanding debt.
+  // Only explicit open threads on events receive the unresolved-work boost.
   const score = weightedScore(
     {
       dense,
@@ -206,7 +207,7 @@ export function scoreDossier(
         opts.currentTimeLabel,
       ),
       entity: entityMatch,
-      open_thread: openThread,
+      open_thread: 0,
     },
     opts.config.weights,
   );
@@ -218,9 +219,6 @@ export function dossierQualifies(scored: ScoredDossier, config: ChronicleConfig)
     return true;
   }
   if (scored.bm25 > 0 || scored.entityMatch > 0) {
-    return true;
-  }
-  if (scored.dossier.kind === "promise_debt") {
     return true;
   }
   return false;

@@ -76,6 +76,7 @@ describe("migration 010 (rename ztracker mechanism)", () => {
       "summary_budget_280",
       "summary_budget_310",
       "chronicle",
+      "chronicle_threads",
     ]);
 
     const stored = settingValue(db, "tracker_config");

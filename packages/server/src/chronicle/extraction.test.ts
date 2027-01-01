@@ -5,10 +5,12 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
   chronicleConfigSchema,
+  chronicleThreads,
   createRepositories,
   engine,
   migrations,
   openDatabase,
+  projectThreadState,
   type Repositories,
   runMigrations,
 } from "@suvoj/core";
@@ -123,6 +125,61 @@ function makeParkedMalformedGateway(): {
 }
 
 describe("Chronicle extraction service", () => {
+  it("resolves and reopens the same thread, then rolls back invalidated evidence", async () => {
+    const config = chronicleConfigSchema.parse({
+      extraction_window_size: 5,
+      max_windows_per_run: 1,
+    });
+    const state = () =>
+      chronicleThreads(repos.chronicle.listEvents(chatId), repos.chronicle.listRecaps(chatId));
+    const extract = (payload: unknown) =>
+      processChroniclePending(
+        repos,
+        makeGateway([JSON.stringify(payload)]).gateway,
+        chatId,
+        config,
+      );
+    await extract({
+      recap: "Loan",
+      events: [
+        {
+          summary: "Alice borrowed gold from Marcus.",
+          open_threads: ["Alice's debt"],
+          should_persist: true,
+          source_seqs: [2],
+        },
+      ],
+    });
+    const id = state()[0]?.id;
+    expect(id).toBeDefined();
+    const change = (status: string, seq: number, reason: string) =>
+      extract({
+        recap: reason,
+        thread_updates: [{ thread_id: id, seq, status, reason }],
+      });
+    expect(await change("resolved", 50, "Bad evidence")).toEqual([]);
+    expect(state()[0]?.status).toBe("open");
+    await change("resolved", 7, "Alice repaid Marcus");
+    const original = repos.chronicle.listEvents(chatId);
+    const closed = projectThreadState(original, state())[0];
+    expect(closed?.open_threads).toEqual([]);
+    expect(closed?.should_persist).toBe(false);
+    expect(closed?.summary).toContain("Alice repaid Marcus");
+    expect(original[0]?.open_threads).toEqual(["Alice's debt"]);
+    for (let i = 11; i <= 15; i++)
+      repos.messages.insertMessage(chatId, { role: "user", content: `m${i}` });
+    await change("open", 13, "The coins were counterfeit");
+    expect(state()).toHaveLength(1);
+    expect(state()[0]?.id).toBe(id);
+    expect(state()[0]?.history.map((row) => row.status)).toEqual(["open", "resolved", "open"]);
+    expect(projectThreadState(original, state())[0]?.summary).toContain("reopened");
+    repos.chronicle.invalidateRanges(chatId, [13]);
+    expect(state()[0]?.status).toBe("resolved");
+    repos.chronicle.invalidateRanges(chatId, [7]);
+    expect(state()[0]?.status).toBe("open");
+    repos.chronicle.invalidateRanges(chatId, [2]);
+    expect(state()).toEqual([]);
+  });
   it("retries malformed output then commits recap/events/dossiers transactionally", async () => {
     const { gateway, calls } = makeGateway(["not json", "still { bad", JSON.stringify(json)]);
     const config = chronicleConfigSchema.parse({

@@ -45,6 +45,7 @@ interface RecapRow {
   time_label: string | null;
   time_gap: string | null;
   tokens: number;
+  thread_updates: string;
   created_at: string;
   updated_at: string;
 }
@@ -132,6 +133,7 @@ function toRecap(row: RecapRow): ChronicleRecap {
     time_label: row.time_label,
     time_gap: row.time_gap,
     tokens: row.tokens,
+    thread_updates: parseJsonOr(row.thread_updates, []),
     created_at: row.created_at,
     updated_at: row.updated_at,
   });
@@ -208,6 +210,12 @@ function toDossier(row: DossierRow): ChronicleDossier {
     created_at: row.created_at,
     updated_at: row.updated_at,
   });
+}
+
+function liveDossier(dossier: ChronicleDossier): ChronicleDossier | null {
+  const facts = dossier.facts.filter((fact) => fact.status === "active");
+  if (facts.length === 0 && dossier.facts.length && !dossier.summary.trim()) return null;
+  return { ...dossier, facts };
 }
 
 function toState(row: StateRow): ChronicleState {
@@ -351,6 +359,7 @@ export interface ChronicleWindowCommit {
       seq_to?: number;
     }
   >;
+  threadUpdates?: ChronicleRecap["thread_updates"];
   dossierPatches: ReadonlyArray<DossierPatchInput>;
   soft_clock?: SoftClock | null;
   last_processed_seq?: number | null;
@@ -593,6 +602,26 @@ export class ChronicleRepository {
     return row ? toEvent(row) : null;
   }
 
+  // The inspector needs the entire timeline to derive thread state and filter options,
+  // but only the presence of a usable vector. SQLite can read BLOB lengths without
+  // copying the vectors into JS. Mirror decodeVector's length check here.
+  listEventDetails(chatId: string) {
+    return stmt<EventRow & { bytes: number | null }>(
+      this.db,
+      `SELECT id, chat_id, window_id, seq_from, seq_to, event_type, summary,
+              time_from, time_to, time_label, time_gap, characters, locations, items,
+              concepts, cause, result, importance, should_persist, open_threads, keywords,
+              quotes, NULL AS embedding, length(embedding) AS bytes, embedding_model,
+              embedding_dim, content_hash, created_at, updated_at
+       FROM chronicle_events WHERE chat_id = ? ORDER BY seq_from, rowid`,
+    )
+      .all(chatId)
+      .map((row) => {
+        const { embedding, ...event } = toEvent(row);
+        return { ...event, has_embedding: !!row.bytes && row.bytes % 4 === 0 };
+      });
+  }
+
   listEvents(chatId: string): ChronicleEvent[] {
     return stmt<EventRow>(
       this.db,
@@ -810,30 +839,68 @@ export class ChronicleRepository {
       ts,
       ts,
     );
-    return this.getDossier(id) as ChronicleDossier;
+    return this.getDossier(id, true) as ChronicleDossier;
   }
 
-  getDossier(id: string): ChronicleDossier | null {
+  getDossier(id: string, includeHistory = false): ChronicleDossier | null {
     const row = stmt<DossierRow>(this.db, "SELECT * FROM chronicle_dossiers WHERE id = ?").get(id);
-    return row ? toDossier(row) : null;
+    if (!row) return null;
+    const dossier = toDossier(row);
+    return includeHistory ? dossier : liveDossier(dossier);
   }
 
-  getDossierByKey(chatId: string, kind: string, name: string): ChronicleDossier | null {
+  getDossierByKey(
+    chatId: string,
+    kind: string,
+    name: string,
+    includeHistory = false,
+  ): ChronicleDossier | null {
     const row = stmt<DossierRow>(
       this.db,
       `SELECT * FROM chronicle_dossiers
        WHERE chat_id = ? AND kind = ? AND lower(name) = lower(?) LIMIT 1`,
     ).get(chatId, kind, name);
-    return row ? toDossier(row) : null;
+    if (!row) return null;
+    const dossier = toDossier(row);
+    return includeHistory ? dossier : liveDossier(dossier);
   }
 
-  listDossiers(chatId: string): ChronicleDossier[] {
-    return stmt<DossierRow>(
+  countDossiers(chatId: string): number {
+    return (
+      stmt<{ n: number }>(
+        this.db,
+        "SELECT count(*) AS n FROM chronicle_dossiers WHERE chat_id = ?",
+      ).get(chatId)?.n ?? 0
+    );
+  }
+
+  /** Inspector projection: all historical facts, no vectors (see listEventDetails). */
+  listDossierDetails(chatId: string) {
+    return stmt<DossierRow & { bytes: number | null }>(
+      this.db,
+      `SELECT id, chat_id, kind, name, aliases, facts, summary, first_seen_seq, last_seen_seq,
+              first_seen_time, last_seen_time, NULL AS embedding, length(embedding) AS bytes,
+              embedding_model, embedding_dim, status, created_at, updated_at
+       FROM chronicle_dossiers WHERE chat_id = ? ORDER BY kind, name, rowid`,
+    )
+      .all(chatId)
+      .map((row) => {
+        const { embedding, ...dossier } = toDossier(row);
+        return { ...dossier, has_embedding: !!row.bytes && row.bytes % 4 === 0 };
+      });
+  }
+
+  /** Prompt and legacy callers see only live facts. Inspectors and writers opt into the audit trail. */
+  listDossiers(chatId: string, includeHistory = false): ChronicleDossier[] {
+    const dossiers = stmt<DossierRow>(
       this.db,
       "SELECT * FROM chronicle_dossiers WHERE chat_id = ? ORDER BY kind, name, rowid",
     )
       .all(chatId)
       .map(toDossier);
+    return includeHistory
+      ? dossiers
+      : dossiers.map(liveDossier).filter((dossier) => dossier !== null);
   }
 
   updateDossier(
@@ -857,7 +924,7 @@ export class ChronicleRepository {
       >
     >,
   ): ChronicleDossier | null {
-    const current = this.getDossier(id);
+    const current = this.getDossier(id, true);
     if (!current) {
       return null;
     }
@@ -890,7 +957,7 @@ export class ChronicleRepository {
         id,
       );
     }
-    return this.getDossier(id);
+    return this.getDossier(id, true);
   }
 
   setDossierEmbedding(
@@ -915,7 +982,9 @@ export class ChronicleRepository {
        ORDER BY kind, name, rowid`,
     )
       .all(chatId, model, dim, dim)
-      .map(toDossier);
+      .map(toDossier)
+      .map(liveDossier)
+      .filter((dossier) => dossier !== null);
   }
 
   listDossierVectors(
@@ -957,7 +1026,10 @@ export class ChronicleRepository {
        ORDER BY fts_score
        LIMIT ?`,
     ).all(chatId, match, limit);
-    return rows.map((row) => ({ dossier: toDossier(row), score: row.fts_score }));
+    return rows.flatMap((row) => {
+      const dossier = liveDossier(toDossier(row));
+      return dossier ? [{ dossier, score: row.fts_score }] : [];
+    });
   }
 
   // --- Failures -----------------------------------------------------------
@@ -973,6 +1045,22 @@ export class ChronicleRepository {
     ).run(id, chatId, data.kind, data.seq_from, data.seq_to, data.raw_output, data.error, ts);
     const row = stmt<FailureRow>(this.db, "SELECT * FROM chronicle_failures WHERE id = ?").get(id);
     return toFailure(row as FailureRow);
+  }
+
+  countFailures(chatId: string): number {
+    return (
+      stmt<{ n: number }>(
+        this.db,
+        "SELECT count(*) AS n FROM chronicle_failures WHERE chat_id = ?",
+      ).get(chatId)?.n ?? 0
+    );
+  }
+
+  listFailureRanges(chatId: string) {
+    return stmt<Pick<FailureRow, "seq_from" | "seq_to">>(
+      this.db,
+      "SELECT seq_from, seq_to FROM chronicle_failures WHERE chat_id = ? ORDER BY created_at, rowid",
+    ).all(chatId);
   }
 
   listFailures(chatId: string): ChronicleFailure[] {
@@ -1012,12 +1100,12 @@ export class ChronicleRepository {
     if (patches.length === 0) {
       return [];
     }
-    const existing = this.listDossiers(chatId);
-    const planned = applyDossierPatches(existing, patches, eventIdsBySeq);
+    const existing = this.listDossiers(chatId, true);
+    const planned = applyDossierPatches(existing, patches, eventIdsBySeq, window.seq_to);
     const touched: ChronicleDossier[] = [];
     const ts = nowIso();
     for (const item of planned) {
-      const existingRow = item.existingId ? this.getDossier(item.existingId) : null;
+      const existingRow = item.existingId ? this.getDossier(item.existingId, true) : null;
       if (existingRow) {
         const firstSeq =
           existingRow.first_seen_seq === null
@@ -1065,7 +1153,7 @@ export class ChronicleRepository {
           ts,
           existingRow.id,
         );
-        const updated = this.getDossier(existingRow.id);
+        const updated = this.getDossier(existingRow.id, true);
         if (updated) {
           touched.push(updated);
         }
@@ -1093,7 +1181,7 @@ export class ChronicleRepository {
           ts,
           ts,
         );
-        const created = this.getDossier(id);
+        const created = this.getDossier(id, true);
         if (created) {
           touched.push(created);
         }
@@ -1103,11 +1191,10 @@ export class ChronicleRepository {
   }
 
   /**
-   * Removes dossier-fact evidence that no longer points at live data: seqs
-   * inside invalidated ranges and event ids that no longer exist (including
-   * events already deleted by an earlier replacement). Facts whose only
-   * evidence is gone are dropped; an evidence-free dossier with no summary is
-   * deleted so it can never inject an empty line.
+   * Roll back versions in reverse creation order. A lineage has at most one
+   * live tip. Skipping lost intermediate versions lets A → B → C recover A
+   * even when B's source disappeared before C's. Reusing a swipe position
+   * never revives versions already marked source_lost.
    */
   private pruneDossierEvidenceInTx(chatId: string, invalidatedSeqs: ReadonlySet<number>): void {
     const existingEventIds = new Set(
@@ -1116,38 +1203,64 @@ export class ChronicleRepository {
         .map((row) => row.id),
     );
     const ts = nowIso();
-    for (const dossier of this.listDossiers(chatId)) {
+    for (const dossier of this.listDossiers(chatId, true)) {
       let changed = false;
-      const nextFacts: DossierFact[] = [];
-      for (const fact of dossier.facts) {
-        const originalSeqs = fact.source_seqs;
-        const originalIds = fact.source_event_ids;
-        const nextSeqs = originalSeqs.filter((seq) => !invalidatedSeqs.has(seq));
-        const nextIds = originalIds.filter((id) => existingEventIds.has(id));
-        const hadEvidence = originalSeqs.length > 0 || originalIds.length > 0;
-        const hasEvidence = nextSeqs.length > 0 || nextIds.length > 0;
-        if (hadEvidence && !hasEvidence) {
+      const restore = new Map<string, Pick<DossierFact, "source_seqs" | "source_event_ids">>();
+      for (const fact of [...dossier.facts].reverse()) {
+        const last = fact.transitions?.at(-1);
+        if (last?.source_lost) continue;
+        const lineage = fact.lineage_id;
+        const seqs = fact.source_seqs.filter((seq) => !invalidatedSeqs.has(seq));
+        const ids = fact.source_event_ids.filter((id) => existingEventIds.has(id));
+        if (
+          seqs.length !== fact.source_seqs.length ||
+          ids.length !== fact.source_event_ids.length
+        ) {
           changed = true;
-          continue;
+          if (!seqs.length && !ids.length) {
+            const loss = {
+              status: "invalidated" as const,
+              reason: "Source window invalidated",
+              source_lost: true,
+              source_seqs: fact.source_seqs,
+              source_event_ids: fact.source_event_ids,
+            };
+            if (lineage && fact.status !== "superseded") restore.set(lineage, loss);
+            fact.status = "invalidated";
+            fact.transitions = [...(fact.transitions ?? []), loss];
+            continue;
+          }
+          fact.source_seqs = seqs;
+          fact.source_event_ids = ids;
         }
-        if (nextSeqs.length !== originalSeqs.length || nextIds.length !== originalIds.length) {
-          changed = true;
-          nextFacts.push({ ...fact, source_seqs: nextSeqs, source_event_ids: nextIds });
-        } else {
-          nextFacts.push(fact);
-        }
+        // A removal has its own evidence, independent of the original claim.
+        // Legacy stale facts have no transition and must stay dormant.
+        const retirementLost =
+          last &&
+          (fact.status === "expired" || fact.status === "invalidated") &&
+          (last.source_seqs.length || last.source_event_ids.length) &&
+          last.source_seqs.every((seq) => invalidatedSeqs.has(seq)) &&
+          last.source_event_ids.every((id) => !existingEventIds.has(id));
+        const rollback = retirementLost ? last : lineage && restore.get(lineage);
+        if (!rollback) continue;
+        changed = true;
+        if (lineage) restore.delete(lineage);
+        fact.status = "active";
+        fact.transitions = [
+          ...(fact.transitions ?? []),
+          {
+            status: "active",
+            reason: "Restored after transition evidence was invalidated",
+            source_seqs: rollback.source_seqs,
+            source_event_ids: rollback.source_event_ids,
+          },
+        ];
       }
-      if (!changed) {
-        continue;
-      }
-      if (nextFacts.length === 0 && dossier.summary.trim() === "") {
-        stmt(this.db, "DELETE FROM chronicle_dossiers WHERE id = ?").run(dossier.id);
-      } else {
-        stmt(
-          this.db,
-          "UPDATE chronicle_dossiers SET facts = ?, embedding = NULL, embedding_model = NULL, embedding_dim = NULL, updated_at = ? WHERE id = ?",
-        ).run(JSON.stringify(nextFacts), ts, dossier.id);
-      }
+      if (!changed) continue;
+      stmt(
+        this.db,
+        "UPDATE chronicle_dossiers SET facts = ?, embedding = NULL, embedding_model = NULL, embedding_dim = NULL, updated_at = ? WHERE id = ?",
+      ).run(JSON.stringify(dossier.facts), ts, dossier.id);
     }
   }
 
@@ -1247,6 +1360,12 @@ export class ChronicleRepository {
       ts,
     );
 
+    if (commit.threadUpdates?.length) {
+      stmt(this.db, "UPDATE chronicle_recaps SET thread_updates = ? WHERE id = ?").run(
+        JSON.stringify(commit.threadUpdates),
+        recapId,
+      );
+    }
     const existingHashes = new Set(
       stmt<{ content_hash: string }>(
         this.db,
@@ -1258,7 +1377,9 @@ export class ChronicleRepository {
     const createdEvents: ChronicleEvent[] = [];
     const eventIdsBySeq = new Map<number, string[]>();
     for (const rawEvent of commit.events) {
-      if (existingHashes.has(rawEvent.content_hash)) {
+      // A second loan can have exactly the same wording as a settled one.
+      // Thread-bearing events are distinguished by their source position.
+      if (!rawEvent.open_threads?.length && existingHashes.has(rawEvent.content_hash)) {
         continue;
       }
       existingHashes.add(rawEvent.content_hash);

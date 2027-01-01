@@ -12,5 +12,6 @@ export * from "./dedupe";
 export * from "./parse";
 export * from "./prompt";
 export * from "./retrieval";
+export * from "./threads";
 export * from "./time";
 export * from "./vector";

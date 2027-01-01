@@ -17,7 +17,7 @@ import {
   useAppMotion,
 } from "../../lib/motion";
 import { pluginIcon } from "../../lib/plugin-icons";
-import { chatTrackerAtom } from "../../stores/chat";
+import { chatTrackerAtom, memoryTabAtom } from "../../stores/chat";
 import { useDrawerStore } from "../../stores/drawer";
 import { usePlugins } from "../../stores/plugins";
 import { TemplateFrame } from "../shared/TemplateFrame";
@@ -212,6 +212,7 @@ export default function ChatDrawer(props: ChatDrawerProps) {
   // it must not subscribe to the per-token stream slices through the whole
   // chat store.
   const tracker = useAtomValue(chatTrackerAtom);
+  const memoryTab = useAtomValue(memoryTabAtom);
   const [manageOpen, setManageOpen] = useState(false);
   const manageRoot = useRef<HTMLDivElement | null>(null);
   const app = useAppMotion();
@@ -277,15 +278,14 @@ export default function ChatDrawer(props: ChatDrawerProps) {
     );
 
   /** Every tab currently available, in canonical order (tracker first —
-   *  only while the tracker is enabled and visible — then summaries, then
+   *  only while the tracker is enabled and visible — then memory, then
    *  the plugin tabs). */
   const availableTabs: DrawerTabInfo[] = (() => {
     const tabs: DrawerTabInfo[] = [];
     if (tracker?.enabled && !tracker.invisible) {
       tabs.push({ id: "tracker", label: "Tracker", kind: "tracker" });
     }
-    tabs.push({ id: "summaries", label: "Summaries", kind: "summaries" });
-    tabs.push({ id: "chronicle", label: "Chronicle", kind: "chronicle" });
+    tabs.push(memoryTab);
     return [...tabs, ...pluginTabs];
   })();
 
@@ -506,7 +506,7 @@ export default function ChatDrawer(props: ChatDrawerProps) {
                   ) : activeTab.kind === "summaries" ? (
                     <SummariesPanel />
                   ) : activeTab.kind === "chronicle" ? (
-                    <ChroniclePanel chatId={props.chatId} />
+                    <ChroniclePanel key={props.chatId} chatId={props.chatId} />
                   ) : (
                     <PluginTabPanel chatId={props.chatId} tab={activeTab} />
                   )}

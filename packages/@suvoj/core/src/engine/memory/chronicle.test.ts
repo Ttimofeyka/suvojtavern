@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import type { Repositories } from "../../repositories";
 import { createRepositories } from "../../repositories";
 import { createTestDb } from "../../test-utils";
-import { countTokens } from "../tokens";
+import { countMessagesTokens, countTokens } from "../tokens";
 import { chronicleStrategy } from "./chronicle";
 
 let repos: Repositories;
@@ -129,7 +129,67 @@ describe("chronicle memory strategy", () => {
     expect(memoryTokens).toBeLessThanOrEqual(600);
   });
 
-  it("restores covered messages when overflow drops the head block instead of losing them", async () => {
+  it("retrieves omitted head-window details, not repeated recap text or live events", async () => {
+    const repeated = "Mira stole the silver key.";
+    const detail = "Mira hid the key in a blue teapot.";
+    const live = "Mira sold the silver key.";
+    const event = (summary: string, seq: number, importance: number) => ({
+      seq_from: seq,
+      seq_to: seq,
+      summary,
+      importance,
+      characters: ["Mira"],
+      content_hash: summary,
+    });
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 15,
+      recap: { recap: `They entered the vault. ${repeated}`, time_label: "Day 1" },
+      events: [event(repeated, 1, 10), event(detail, 2, 6)],
+      dossierPatches: [],
+    });
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 16,
+      seq_to: 30,
+      recap: { recap: "The current scene.", time_label: "Day 2" },
+      events: [event(live, 29, 10)],
+      dossierPatches: [],
+    });
+    const history = repos.messages.listActive(chatId);
+    const result = await chronicleStrategy.apply(history, 1000, {
+      chatId,
+      config: baseConfig({ retrieval_top_k: 1 }),
+      summaries: repos.summaries,
+      repos,
+    });
+    expect(result.history).toEqual(history.slice(15));
+    expect(result.summary?.text).toContain(repeated);
+    expect(result.tail?.text).toContain(detail);
+    expect(result.tail?.text).not.toContain(repeated);
+    expect(result.tail?.text).not.toContain(live);
+  });
+
+  it("finds an exact quote even when the summary is already in the head", async () => {
+    const summary = "They discussed the combination.";
+    const quote = 'Guide: "Silver means 47-12-89."';
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 5,
+      recap: { recap: summary },
+      events: [{ summary, quotes: [quote], content_hash: "vault" }],
+      dossierPatches: [],
+    });
+    const result = await chronicleStrategy.apply(repos.messages.listActive(chatId), 1000, {
+      chatId,
+      config: baseConfig(),
+      summaries: repos.summaries,
+      repos,
+    });
+    expect(result.summary?.text).toContain(summary);
+    expect(result.tail?.text).toContain(quote);
+  });
+
+  it("keeps the full live suffix when a tight overall budget limits memory", async () => {
     repos.chronicle.commitWindow(chatId, {
       seq_from: 1,
       seq_to: 20,
@@ -149,9 +209,7 @@ describe("chronicle memory strategy", () => {
       dossierPatches: [],
     });
     const history = repos.messages.listActive(chatId);
-    // Live window (21..30) is short; overall budget is tight so the oversized
-    // head recap is dropped. Covered messages 16..20 must return to live
-    // history rather than vanishing with no recap/event representing them.
+    // Even a recap covering 16..20 cannot displace those turns.
     const result = await chronicleStrategy.apply(history, 180, {
       chatId,
       config: baseConfig({ live_budget_tokens: 150, memory_budget_tokens: 200 }),
@@ -232,7 +290,7 @@ describe("chronicle memory strategy", () => {
     expect(result.history.some((message) => message.seq >= 11 && message.seq <= 15)).toBe(true);
   });
 
-  it("keeps a batched-out window's unexcerpted messages in live history when raw fallback fires", async () => {
+  it("fills the verbatim suffix even with complete coverage and raw fallback", async () => {
     repos.chronicle.commitWindow(chatId, {
       seq_from: 1,
       seq_to: 10,
@@ -268,17 +326,39 @@ describe("chronicle memory strategy", () => {
       summaries: repos.summaries,
       repos,
     });
-    // Window three is batched out of the head. Raw fallback shows only 26-30,
-    // so 21-25 must return to live history rather than disappearing.
+    // Window two straddles the live boundary and window three is entirely live.
+    expect(result.summary?.text).toContain("Window one.");
+    expect(result.summary?.text).not.toContain("Window two.");
     expect(result.summary?.text).not.toContain("Window three.");
-    expect(result.tail?.text).toContain("#26");
-    const seqs = result.history.map((message) => message.seq);
-    for (const seq of [21, 22, 23, 24, 25]) {
-      expect(seqs).toContain(seq);
-    }
-    for (const seq of [26, 27, 28, 29, 30]) {
-      expect(seqs).not.toContain(seq);
-    }
+    const start = history.length - result.history.length;
+    expect(result.history).toEqual(history.slice(start));
+    expect(countMessagesTokens(result.history)).toBeLessThanOrEqual(300);
+    expect(countMessagesTokens(history.slice(start - 1))).toBeGreaterThan(300);
+    expect(result.tail?.text).toContain(`#${history[start - 1]?.seq} `);
+    expect(result.tail?.text).not.toContain(`#${history[start]?.seq} `);
+    expect(result.tail?.text).not.toContain("#30 ");
+  });
+
+  it("balances auto live history and recaps even when the memory cap exceeds context", async () => {
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 10,
+      recap: { recap: "Older story.", time_label: "Day 1" },
+      events: [],
+      dossierPatches: [],
+    });
+    const history = repos.messages.listActive(chatId);
+    const result = await chronicleStrategy.apply(history, 400, {
+      chatId,
+      config: baseConfig({ live_budget_tokens: 0 }),
+      summaries: repos.summaries,
+      repos,
+    });
+    expect(result.summary?.text).toContain("Older story.");
+    expect(result.history).toEqual(history.slice(-result.history.length));
+    expect(result.history.length).toBeGreaterThanOrEqual(15);
+    const memory = countTokens(result.summary?.text ?? "") + countTokens(result.tail?.text ?? "");
+    expect(countMessagesTokens(result.history) + memory).toBeLessThanOrEqual(400);
   });
 
   it("keeps memory when live history alone exceeds live_budget_tokens", async () => {

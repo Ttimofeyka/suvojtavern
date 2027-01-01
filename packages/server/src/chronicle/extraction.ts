@@ -8,6 +8,7 @@ import {
   type ChronicleRecap,
   type ChronicleWindowCommitResult,
   chronicleConfigSchema,
+  chronicleThreads,
   engine,
   eventContentHash,
   extractionErrorMessage,
@@ -18,6 +19,7 @@ import {
   parseExtractionResult,
   renderExtractionPrompt,
   resolveWindowTime,
+  threadContext,
 } from "@suvoj/core";
 import type { Endpoint } from "../gateway";
 import { resolveEndpoint } from "../gateway";
@@ -182,7 +184,7 @@ export function chronicleExtractionStatus(
 ): ChronicleExtractionStatus {
   const history = repos.messages.listActive(chatId);
   const recaps = repos.chronicle.listRecaps(chatId);
-  const failures = repos.chronicle.listFailures(chatId);
+  const failureCount = repos.chronicle.countFailures(chatId);
   const state = repos.chronicle.getState(chatId);
   const latestSeq = history[history.length - 1]?.seq ?? null;
   const coveredTo = recaps.length > 0 ? Math.max(...recaps.map((recap) => recap.seq_to)) : null;
@@ -199,7 +201,7 @@ export function chronicleExtractionStatus(
   const waitingMessages = Math.max(0, allUncoveredMessages - pendingMessages);
   const warmupRemaining = Math.max(0, config.extract_min_messages - history.length);
   let extractionState: ChronicleExtractionStatus["state"];
-  if (failures.length > 0) {
+  if (failureCount > 0) {
     extractionState = "needs_repair";
   } else if (pending.length > 0) {
     extractionState = "catching_up";
@@ -225,7 +227,7 @@ export function chronicleExtractionStatus(
     pending_messages: pendingMessages,
     waiting_messages: waitingMessages,
     warmup_remaining: warmupRemaining,
-    failures: failures.length,
+    failures: failureCount,
     last_updated_at: lastUpdated || state?.updated_at || null,
     window_size: config.extraction_window_size,
   };
@@ -326,7 +328,9 @@ export async function extractChronicleWindow(
     .listDossiers(chatId)
     .filter((dossier) => dossier.status === "active");
   const timeRange = resolveWindowTime(repos, chatId, window.seq_from, window.seq_to, config);
+  const threads = chronicleThreads(repos.chronicle.listEvents(chatId), recaps, window.seq_from - 1);
   const prompt = renderExtractionPrompt(config, {
+    threads: threadContext(threads, window.messages.map((m) => m.content).join("\n")),
     messages: window.messages.map((message) => ({
       seq: message.seq,
       role: message.role,
@@ -376,7 +380,16 @@ export async function extractChronicleWindow(
         },
       );
       lastRaw = completion.content;
-      parsed = parseExtractionResult(lastRaw);
+      const result = parseExtractionResult(lastRaw);
+      for (const update of result.thread_updates) {
+        if (
+          !threads.some((thread) => thread.id === update.thread_id) ||
+          !window.messages.some((message) => message.seq === update.seq)
+        ) {
+          throw new Error("Thread change needs a known thread and an in-window message");
+        }
+      }
+      parsed = result;
       break;
     } catch (err) {
       if (opts?.signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
@@ -407,22 +420,15 @@ export async function extractChronicleWindow(
     .filter((patch) => allowedKinds.has(patch.kind))
     .map((patch) => ({
       ...patch,
-      operations: patch.operations.map((operation) =>
-        operation.op === "remove"
-          ? operation
-          : {
-              ...operation,
-              // Clamp dossier evidence to this window just like event source
-              // seqs, so hallucinated/out-of-range seqs cannot become
-              // permanent unprunable evidence. Model-supplied event ids are
-              // discarded here; applyDossierPatches derives them from the
-              // in-window source seqs after the events are created.
-              source_seqs: (operation.source_seqs ?? []).filter(
-                (seq) => seq >= window.seq_from && seq <= window.seq_to,
-              ),
-              source_event_ids: [],
-            },
-      ),
+      // Never trust model-generated event IDs or references outside the
+      // passage, including changes that only retire an older fact.
+      operations: patch.operations.map((operation) => ({
+        ...operation,
+        source_seqs: operation.source_seqs.filter((seq) =>
+          window.messages.some((m) => m.seq === seq),
+        ),
+        source_event_ids: [],
+      })),
     }));
   const normalizedEvents = normalizeExtractedEvents(parsed.events, {
     seqFrom: window.seq_from,
@@ -510,6 +516,7 @@ export async function extractChronicleWindow(
       tokens: engine.countTokens(parsed.recap),
     },
     events: eventInputs,
+    threadUpdates: parsed.thread_updates,
     dossierPatches,
     soft_clock: softClock,
     last_processed_seq: lastProcessed,

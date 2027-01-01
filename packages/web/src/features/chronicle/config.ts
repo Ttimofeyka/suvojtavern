@@ -48,6 +48,7 @@ Return ONE strict JSON object and nothing else (no prose, no markdown fences). T
     }
   ],
   "recap": "Short prose recap of this window.",
+  "thread_updates": [{ "thread_id": "ID from known_threads", "status": "resolved", "seq": 102, "reason": "Debt repaid in full." }],
   "dossier_patches": [
     {
       "kind": "npc",
@@ -56,8 +57,8 @@ Return ONE strict JSON object and nothing else (no prose, no markdown fences). T
       "summary": "",
       "operations": [
         { "op": "add", "fact": "...", "source_seqs": [101] },
-        { "op": "remove", "match": "..." },
-        { "op": "update", "match": "...", "fact": "...", "source_seqs": [101] }
+        { "op": "remove", "match": "...", "status": "expired", "reason": "The agreement ended.", "source_seqs": [101] },
+        { "op": "update", "match": "...", "fact": "...", "reason": "Mira changed jobs.", "source_seqs": [101] }
       ]
     }
   ]
@@ -67,16 +68,20 @@ Rules:
 - Preserve exact names, numbers, items, titles, dates, durations, and short verbatim quotes.
 - Every entry in "quotes" MUST be formatted as Speaker: "exact wording" using the speaker's name, a colon, then the verbatim quote in double quotes (escape inner double quotes). Never emit an unattributed quote; if the speaker is unknown, omit the quote.
 - Output 0 to N atomic events; filler scenes may produce none.
+- Put ONLY new, still unresolved goals, promises, debts or mysteries in event.open_threads as short, specific titles. Do not repeat known threads. Record a new obligation or related dispute separately, not as a reopening.
+- For known_threads that change, copy the ID into thread_updates with the supporting message seq and reason. Use resolved (success), failed, abandoned, or open (reopen the SAME thread when a closure is undone). Otherwise return []. Update corresponding dossier facts too. Never infer closure from silence.
 - Write human-readable values in the same language as the chat; JSON keys stay English.
 - Never invent facts. Use "unknown" or omit a field rather than guessing.
 - Dossier kinds are: npc, relationship, promise_debt, timeline, location, faction, item.
-- Dossier patches are deltas: add new facts, remove or update superseded facts. Do not rewrite the whole dossier.
+- Dossier patches are deltas. Add independent facts. When a fact changes, update the matching active fact to supersede it. Remove with status expired if it ended without a replacement, or invalidated if proven false. Never retire a fact just because it is not mentioned.
+- Copy the precise old fact into match. Cite source_seqs for each operation and give a short reason for each transition. Keep temporary facts out of the dossier summary.
 - Only include events and facts supported by the window messages.`;
 
 export const DEFAULT_CHRONICLE_EXTRACTION_USER_PROMPT = `<story_time_range>{{time_range}}</story_time_range>
 <previous_window_time>{{previous_time}}</previous_window_time>
 <previous_recap>{{previous_recap}}</previous_recap>
 <known_dossiers>{{dossiers}}</known_dossiers>
+<known_threads>{{threads}}</known_threads>
 <passage>{{story_txt}}</passage>
 
 Extract the durable events, a short prose recap, and dossier patches for <passage>. Follow the JSON schema exactly.`;

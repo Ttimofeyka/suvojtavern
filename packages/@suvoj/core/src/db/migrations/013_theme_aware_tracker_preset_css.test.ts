@@ -141,6 +141,7 @@ describe("migration 013 (theme-aware tracker preset css)", () => {
       "summary_budget_280",
       "summary_budget_310",
       "chronicle",
+      "chronicle_threads",
     ]);
 
     const css = storedConfig(db).schema_presets.default?.css ?? "";

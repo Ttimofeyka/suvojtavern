@@ -115,6 +115,109 @@ async function setup(opts?: {
 }
 
 describe("Chronicle routes", () => {
+  it("pages events from the newest end, preserving order, global facets and coverage", async () => {
+    const { app, repos, chatId } = await setup();
+    const url = `/api/chats/${chatId}/chronicle`;
+    for (let seq = 1; seq <= 23; seq++) {
+      repos.chronicle.createEvent(chatId, {
+        seq_from: seq,
+        seq_to: seq,
+        summary: `Event ${seq}`,
+        content_hash: `hash-${seq}`,
+        characters: [seq === 1 ? "Ana" : "Mira"],
+        locations: [seq === 2 ? "Bay" : "Hill"],
+        importance: seq === 3 ? 2 : 9,
+        quotes: seq <= 4 ? ["Лунный свет"] : [],
+        embedding: seq === 4 ? new Float32Array([1, 0]) : null,
+        open_threads: seq === 1 ? ["Hidden treasure"] : [],
+      });
+    }
+    repos.chronicle.createRecap(chatId, { seq_from: 1, seq_to: 5, recap: "The escape" });
+    const get = async (query: string) =>
+      (await (await app.request(url + query)).json()) as {
+        events: { seq_from: number; has_embedding: boolean }[];
+        pagination: { page: number; pages: number; total: number };
+      };
+    const legacy = await get("");
+    expect(legacy.events).toHaveLength(23);
+    expect(legacy).not.toHaveProperty("pagination");
+    const first = await get("?section=events&page=0");
+    expect(first.events).toEqual(legacy.events.slice(3));
+    expect(first).toMatchObject({
+      recaps: [],
+      threads: [],
+      dossiers: [],
+      failures: [],
+      coverage: { windows: 1, covered_from: 1, covered_to: 5 },
+      pagination: {
+        page: 1,
+        pages: 2,
+        total: 23,
+        characters: ["Ana", "Mira"],
+        locations: ["Bay", "Hill"],
+        counts: { events: 23, threads: 1, recaps: 1, dossiers: 0, failures: 0 },
+      },
+    });
+    const last = await get("?section=events&page=99");
+    expect(last.pagination.page).toBe(2);
+    expect(last.events).toEqual(legacy.events.slice(0, 3));
+    const filtered = await get(
+      "?section=events&q=ННЫЙ&character=Mira&location=Hill&min_importance=8",
+    );
+    expect(filtered.pagination).toMatchObject({ total: 1, counts: { events: 23 } });
+    expect(filtered.events).toMatchObject([{ seq_from: 4, has_embedding: true }]);
+    expect(filtered.events[0]).not.toHaveProperty("embedding");
+    expect((await get("?section=events&q=none&page=2")).pagination).toMatchObject({
+      page: 1,
+      pages: 1,
+      total: 0,
+    });
+    expect((await app.request(`${url}?section=invalid`)).status).toBe(400);
+  });
+
+  it("searches each section independently and lists lightweight retry ranges", async () => {
+    const { app, repos, chatId } = await setup();
+    const url = `/api/chats/${chatId}/chronicle`;
+    const range = { seq_from: 1, seq_to: 5 };
+    repos.chronicle.createEvent(chatId, {
+      ...range,
+      summary: "The beginning",
+      content_hash: "hash",
+      open_threads: ["Mystery"],
+    });
+    repos.chronicle.createRecap(chatId, { ...range, recap: "The escape" });
+    repos.chronicle.createDossier(chatId, {
+      kind: "npc",
+      name: "Mira",
+      facts: [{ fact: "Lost key", status: "expired" }],
+    });
+    const failure = repos.chronicle.createFailure(chatId, {
+      ...range,
+      error: "Parse",
+      raw_output: "Malformed",
+    });
+    for (const [section, q] of [
+      ["threads", "YST"],
+      ["recaps", "esc"],
+      ["dossiers", "key"],
+      ["failures", "form"],
+    ] as const) {
+      for (const needle of [q, "absent"]) {
+        const response = await app.request(`${url}?section=${section}&q=${needle}`);
+        const data = (await response.json()) as Record<string, unknown>;
+        const total = Number(needle === q);
+        expect(data[section]).toHaveLength(total);
+        expect(data.events).toEqual([]);
+        expect(data.pagination).toMatchObject({
+          total,
+          counts: { events: 1, threads: 1, recaps: 1, dossiers: 1, failures: 1 },
+        });
+      }
+    }
+    expect(await (await app.request(`${url}/failures`)).json()).toEqual([failure]);
+    expect(await (await app.request(`${url}/failures?ranges=1`)).json()).toEqual([range]);
+  });
+
   it("exposes config endpoints and stores memory_config.chronicle", async () => {
     const { app, repos } = await setup();
     repos.settings.set("memory_config", { summaries: { chunk_size: 4 } });

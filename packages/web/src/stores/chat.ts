@@ -146,6 +146,12 @@ export const chatTrackerNoticeAtom = atom<string | null>(null);
 // warning card), kept off the shared banner for the same reason.
 export const chatTrackerErrorAtom = atom<string | null>(null);
 export const memoryStrategyAtom = atom("trim");
+// The drawer and both visibility menus must agree, including after a settings save.
+export const memoryTabAtom = atom((get) =>
+  get(memoryStrategyAtom) === "chronicle"
+    ? ({ id: "chronicle", label: "Chronicle", kind: "chronicle" } as const)
+    : ({ id: "summaries", label: "Summaries", kind: "summaries" } as const),
+);
 // Display-only ghost-mark flag (settings.memory_config.summaries.
 // mark_summarized): when on, transcript rows covered by summaries wear the
 // eye-off chip. Read with the same settings hydration as memoryStrategy —

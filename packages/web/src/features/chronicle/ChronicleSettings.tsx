@@ -505,7 +505,9 @@ export default function ChronicleSettings(props: ChronicleSettingsProps) {
             />
             <span className="field-hint">
               Placeholders:{" "}
-              {"{{time_range}}, {{previous_time}}, {{previous_recap}}, {{dossiers}}, {{story_txt}}"}
+              {
+                "{{time_range}}, {{previous_time}}, {{previous_recap}}, {{dossiers}}, {{threads}}, {{story_txt}}"
+              }
             </span>
           </div>
           <div className="row">

@@ -16,6 +16,7 @@ export {
   DEFAULT_EMBEDDING_QUERY_INSTRUCTION,
 } from "../../schema/chronicle";
 
+import { isNearDuplicate, normalizeText } from "../../chronicle/dedupe";
 import { formatDossierLine, formatEventLine, renderHeadBlock } from "../../chronicle/prompt";
 import {
   buildRetrievalQuery,
@@ -25,6 +26,7 @@ import {
   scoreDossier,
   scoreEvent,
 } from "../../chronicle/retrieval";
+import { chronicleThreads, projectThreadState } from "../../chronicle/threads";
 import {
   relativeAgeLabel,
   renderCurrentStoryTimeLine,
@@ -43,8 +45,8 @@ import type { MemoryResult, MemoryStrategy } from "./index";
  *
  * - Short chats / chats under the token-based live budget are untouched: the
  *   full history renders verbatim and NO memory block is injected.
- * - Over the live budget, messages covered by recap windows are hidden and a
- *   STABLE HEAD block (recent recaps, absolute story labels only) renders
+ * - Over the live budget, keep a contiguous verbatim suffix regardless of
+ *   extraction coverage. A STABLE HEAD block of strictly older recaps renders
  *   before the live conversation, preserving provider prefix caching.
  * - A DYNAMIC TAIL block renders after the live conversation: CURRENT STORY
  *   TIME plus retrieved old events/dossiers with story-relative ages and an
@@ -75,21 +77,9 @@ interface MemoryComponents {
   headText: string;
   headTokens: number;
   eventLines: string[];
-  /** Recap window id per eventLines entry (null for manual/orphan events). */
-  eventWindowIds: Array<string | null>;
-  eventsTokens: number;
   dossierLines: string[];
-  dossiersTokens: number;
   rawText: string | null;
-  /** Message seqs represented by the raw fallback excerpt. */
-  rawSeqs: number[];
-  rawTokens: number;
   currentTimeLine: string | null;
-  currentTimeTokens: number;
-}
-
-function tokensOfBlock(text: string): number {
-  return text === "" ? 0 : countTokens(text);
 }
 
 function eventsBlock(lines: ReadonlyArray<string>): string {
@@ -118,24 +108,6 @@ function recomputeHead(components: MemoryComponents, config: ChronicleConfig): v
   components.headTokens = components.headText === "" ? 0 : countTokens(components.headText);
 }
 
-function recomputeEvents(components: MemoryComponents): void {
-  components.eventsTokens = tokensOfBlock(eventsBlock(components.eventLines));
-}
-
-function recomputeDossiers(components: MemoryComponents): void {
-  components.dossiersTokens = tokensOfBlock(dossiersBlock(components.dossierLines));
-}
-
-function memoryTokensOf(components: MemoryComponents): number {
-  return (
-    components.headTokens +
-    components.eventsTokens +
-    components.dossiersTokens +
-    components.rawTokens +
-    components.currentTimeTokens
-  );
-}
-
 /**
  * Drops the lowest-priority memory piece (events → dossiers → raw → head →
  * current time line). Returns false when nothing remains to drop.
@@ -143,19 +115,14 @@ function memoryTokensOf(components: MemoryComponents): number {
 function dropLowestMemoryPiece(components: MemoryComponents, config: ChronicleConfig): boolean {
   if (components.eventLines.length > 0) {
     components.eventLines.pop();
-    components.eventWindowIds.pop();
-    recomputeEvents(components);
     return true;
   }
   if (components.dossierLines.length > 0) {
     components.dossierLines.pop();
-    recomputeDossiers(components);
     return true;
   }
   if (components.rawText !== null) {
     components.rawText = null;
-    components.rawSeqs = [];
-    components.rawTokens = 0;
     return true;
   }
   if (components.headRecaps.length > 0) {
@@ -165,7 +132,6 @@ function dropLowestMemoryPiece(components: MemoryComponents, config: ChronicleCo
   }
   if (components.currentTimeLine !== null) {
     components.currentTimeLine = null;
-    components.currentTimeTokens = 0;
     return true;
   }
   return false;
@@ -275,28 +241,9 @@ function selectHeadRecaps(
   return chosen;
 }
 
-function trimHistoryToBudget(
-  history: ReadonlyArray<Message>,
-  budget: number,
-  floor = 1,
-): Message[] {
-  if (history.length === 0) {
-    return [];
-  }
-  const costs = history.map(messageTokens);
-  let total = costs.reduce((sum, value) => sum + value, 0);
-  let start = 0;
-  const maxDrop = Math.max(0, history.length - Math.max(1, floor));
-  while (total > budget && start < maxDrop) {
-    total -= costs[start] ?? 0;
-    start += 1;
-  }
-  return history.slice(start);
-}
-
 async function buildMemoryComponents(
   history: ReadonlyArray<Message>,
-  live: ReadonlyArray<Message>,
+  liveStart: number,
   currentSeq: number,
   repos: Repositories,
   chatId: string,
@@ -304,9 +251,14 @@ async function buildMemoryComponents(
   memoryCap: number,
   embeddingModel: string,
   embedQueryFn?: (text: string) => Promise<Float32Array | null>,
-): Promise<{ components: MemoryComponents; selectedEventSeqs: number[] }> {
-  const recaps = repos.chronicle.listRecaps(chatId);
-  const allEvents = repos.chronicle.listEvents(chatId);
+): Promise<MemoryComponents> {
+  // Filter before batching: windows still in live history must not trigger a
+  // head refresh, even when the window straddles the live boundary.
+  const windows = repos.chronicle.listRecaps(chatId);
+  const recaps = windows.filter((recap) => recap.seq_to < liveStart);
+  const events = repos.chronicle.listEvents(chatId);
+  // A repayment in the live scene still closes an older retrieved debt.
+  const allEvents = projectThreadState(events, chronicleThreads(events, windows, currentSeq));
   const allDossiers = repos.chronicle
     .listDossiers(chatId)
     .filter((dossier) => dossier.status === "active");
@@ -334,7 +286,7 @@ async function buildMemoryComponents(
   // Stable head block: recent recaps, absolute labels only.
   const headBudget = Math.max(0, Math.floor(memoryCap * 0.5));
   const headRecaps = selectHeadRecaps(recaps, config, headBudget);
-  const headIds = new Set(headRecaps.map((recap) => recap.id));
+  const headById = new Map(headRecaps.map((recap) => [recap.id, normalizeText(recap.recap)]));
   const headText = renderHeadBlock(headRecaps, config);
   const headTokens = headText === "" ? 0 : countTokens(headText);
 
@@ -343,24 +295,15 @@ async function buildMemoryComponents(
     headText,
     headTokens,
     eventLines: [],
-    eventWindowIds: [],
-    eventsTokens: 0,
     dossierLines: [],
-    dossiersTokens: 0,
     rawText: null,
-    rawSeqs: [],
-    rawTokens: 0,
     currentTimeLine: renderCurrentStoryTimeLine(currentTime),
-    currentTimeTokens: countTokens(renderCurrentStoryTimeLine(currentTime)),
   };
-  let remaining = memoryCap - components.headTokens - components.currentTimeTokens;
+  let remaining = memoryCap - components.headTokens - countTokens(components.currentTimeLine ?? "");
   if (remaining < 0) {
     remaining = 0;
   }
 
-  // Retrieval candidates: exclude events in the head windows and events
-  // touching the live window.
-  const liveSeqs = new Set(live.map((message) => message.seq));
   const ftsEvents = repos.chronicle.searchEventsFts(chatId, query.text, 100);
   const ftsDossiers = repos.chronicle.searchDossiersFts(chatId, query.text, 50);
   const bm25Events = new Map(ftsEvents.map((hit) => [hit.event.id, hit.score]));
@@ -381,17 +324,7 @@ async function buildMemoryComponents(
   }
 
   const scoredEvents = allEvents
-    .filter((event) => {
-      if (event.window_id && headIds.has(event.window_id)) {
-        return false;
-      }
-      for (let seq = event.seq_from; seq <= event.seq_to; seq++) {
-        if (liveSeqs.has(seq)) {
-          return false;
-        }
-      }
-      return true;
-    })
+    .filter((event) => event.seq_to < liveStart)
     .map((event) =>
       scoreEvent(event, query, {
         dense: denseEvents.get(event.id) ?? 0,
@@ -402,6 +335,18 @@ async function buildMemoryComponents(
       }),
     )
     .filter((scored) => eventQualifies(scored, config))
+    .filter(({ event }) => {
+      // A recap can omit the very detail the query needs. Suppress restatements
+      // before top-k, but retain novel evidence even for a repeated summary.
+      const recap = event.window_id && headById.get(event.window_id);
+      if (!recap) return true;
+      return [event.summary, ...event.quotes.slice(0, 2), ...event.open_threads].some((text) => {
+        const detail = normalizeText(text);
+        return (
+          detail !== "" && !` ${recap} `.includes(` ${detail} `) && !isNearDuplicate(recap, detail)
+        );
+      });
+    })
     .map((scored) => ({
       id: scored.event.id,
       score: scored.score,
@@ -426,6 +371,7 @@ async function buildMemoryComponents(
       id: scored.dossier.id,
       score: scored.score,
       text: `${scored.dossier.name} ${scored.dossier.summary} ${scored.dossier.facts
+        .filter((fact) => fact.status === "active")
         .map((fact) => fact.fact)
         .join(" ")}`,
       dossier: scored.dossier,
@@ -454,10 +400,8 @@ async function buildMemoryComponents(
       continue;
     }
     components.eventLines.push(line);
-    components.eventWindowIds.push(item.event.window_id);
     selectedEventSeqs.push(item.event.seq_to);
     remaining -= cost;
-    components.eventsTokens = tokensOfBlock(eventsBlock(components.eventLines));
   }
 
   for (const item of dedupedDossiers) {
@@ -479,7 +423,6 @@ async function buildMemoryComponents(
     }
     components.dossierLines.push(line);
     remaining -= cost;
-    components.dossiersTokens = tokensOfBlock(dossiersBlock(components.dossierLines));
   }
 
   // Bounded raw fallback when structured events are thin or missing.
@@ -489,7 +432,7 @@ async function buildMemoryComponents(
     components.eventLines.length < config.raw_fallback_threshold &&
     remaining > 0
   ) {
-    const hidden = history.filter((message) => !liveSeqs.has(message.seq));
+    const hidden = history.filter((message) => message.seq < liveStart);
     if (hidden.length > 0) {
       const center =
         selectedEventSeqs[0] ??
@@ -503,7 +446,6 @@ async function buildMemoryComponents(
         .slice(0, config.raw_fallback_max_messages)
         .sort((a, b) => a.seq - b.seq);
       const rawLines: string[] = [];
-      const rawSeqs: number[] = [];
       let rawUsed = countTokens("RAW EXCERPTS FROM OLDER MESSAGES (past context only):\n");
       for (const message of chosen) {
         const speaker = message.name ?? message.role;
@@ -513,24 +455,20 @@ async function buildMemoryComponents(
           const left = remaining - rawUsed;
           if (left > 16 && rawLines.length === 0) {
             rawLines.push(trimToBudget(line, left));
-            rawSeqs.push(message.seq);
           }
           break;
         }
         rawLines.push(line);
-        rawSeqs.push(message.seq);
         rawUsed += cost;
       }
       const text = rawBlock(rawLines);
       if (text) {
         components.rawText = text;
-        components.rawSeqs = rawSeqs;
-        components.rawTokens = countTokens(text);
       }
     }
   }
 
-  return { components, selectedEventSeqs };
+  return components;
 }
 
 export const chronicleStrategy: MemoryStrategy = {
@@ -542,123 +480,53 @@ export const chronicleStrategy: MemoryStrategy = {
     if (history.length === 0) {
       return { history: [] };
     }
-    const costs = history.map(messageTokens);
-    const totalHistoryTokens = costs.reduce((sum, value) => sum + value, 0);
-
-    let memoryCap = Math.min(config.memory_budget_tokens, Math.max(0, budget));
-    let liveBudget =
-      config.live_budget_tokens > 0
-        ? Math.min(config.live_budget_tokens, Math.max(0, budget))
-        : Math.max(0, budget - memoryCap);
-    if (config.live_budget_tokens === 0 && liveBudget === 0 && budget > 0) {
-      // A budget smaller than the memory cap has no room for memory: give
-      // the whole budget to live history instead of trimming everything.
-      liveBudget = budget;
-      memoryCap = 0;
-    }
-
-    // Short chat / under live budget: prompt behavior is completely
-    // unchanged — all messages verbatim, no memory block.
-    if (totalHistoryTokens <= liveBudget) {
-      return { history: [...history] };
-    }
-
     const repos = ctx.repos;
-    if (!repos) {
-      return { history: trimHistoryToBudget(history, liveBudget) };
-    }
+    // In auto mode reserve room for memory without letting a large memory cap
+    // starve the live conversation on small contexts.
+    const reserve = repos ? Math.min(config.memory_budget_tokens, Math.floor(budget / 2)) : 0;
+    const liveBudget =
+      config.live_budget_tokens > 0
+        ? Math.min(config.live_budget_tokens, budget)
+        : budget - reserve;
 
-    const chatId = ctx.chatId;
-    const recaps = repos.chronicle.listRecaps(chatId);
-    const isCovered = (seq: number): boolean =>
-      recaps.some((recap) => recap.seq_from <= seq && seq <= recap.seq_to);
-    const live = history.filter((message) => !isCovered(message.seq));
-    const liveCosts = live.map(messageTokens);
-    const liveTokens = liveCosts.reduce((sum, value) => sum + value, 0);
-
-    if (memoryCap === 0) {
-      // Memory cap disabled: still hide covered messages? Without a memory
-      // block that would drop information silently, so trim the raw history
-      // instead — the caller opted out of injected memory.
-      return { history: trimHistoryToBudget(history, liveBudget) };
+    // Protect the longest contiguous suffix first. Extraction can run right up
+    // to the current turn; neither recaps nor retrieval may evict those turns.
+    // As with trim, always retain the newest message even if oversized.
+    let start = history.length;
+    let liveTokens = 0;
+    while (start > 0) {
+      const message = history[start - 1];
+      if (!message) break;
+      const cost = messageTokens(message);
+      if (start < history.length && liveTokens + cost > liveBudget) break;
+      liveTokens += cost;
+      start--;
     }
+    const keptLive = history.slice(start);
+    const result: MemoryResult = { history: keptLive };
+    const memoryCap = Math.min(config.memory_budget_tokens, budget - liveTokens);
+    if (!repos || start === 0 || memoryCap <= 0) return result;
 
     const currentSeq = history[history.length - 1]?.seq ?? 1;
-    const embeddingModel = ctx.embeddingModel ?? config.embedding_model;
-
-    const { components } = await buildMemoryComponents(
+    const components = await buildMemoryComponents(
       history,
-      live,
+      keptLive[0]?.seq ?? currentSeq,
       currentSeq,
       repos,
-      chatId,
+      ctx.chatId,
       config,
       memoryCap,
-      embeddingModel,
+      ctx.embeddingModel ?? config.embedding_model,
       ctx.embedQueryFn,
     );
 
-    // Overflow order: drop lowest-scored retrieved events → dossiers → raw
-    // fallback → shrink the stable head block → only then trim live chat.
-    // A live window over its own budget is trimmed in the last-resort step
-    // below; it is NOT a reason to discard memory, because dropping memory
-    // can never reduce `liveTokens`.
-    while (
-      memoryTokensOf(components) > 0 &&
-      (memoryTokensOf(components) > memoryCap || liveTokens + memoryTokensOf(components) > budget)
-    ) {
-      if (!dropLowestMemoryPiece(components, config)) {
-        break;
-      }
+    // Headers, separators and custom templates can push the final rendering
+    // over the estimate. Shrink memory only, never the protected suffix.
+    let tailText = buildTailText(components);
+    while (components.headTokens + countTokens(tailText) > memoryCap) {
+      if (!dropLowestMemoryPiece(components, config)) break;
+      tailText = buildTailText(components);
     }
-
-    // Coverage invariant: never hide a message unless its recap window is
-    // actually represented in the prompt (head recap or a rendered event from
-    // that window) or the message itself is rendered as a raw fallback
-    // excerpt. Overflow can drop the head block or batching can leave a window
-    // out of the head; messages of unrepresented windows return to the live
-    // history instead of vanishing.
-    const representedRecapIds = new Set<string>();
-    for (const recap of components.headRecaps) {
-      representedRecapIds.add(recap.id);
-    }
-    for (const windowId of components.eventWindowIds) {
-      if (windowId) {
-        representedRecapIds.add(windowId);
-      }
-    }
-    const rawSeqs = new Set(components.rawSeqs);
-    const finalLive = history.filter((message) => {
-      if (rawSeqs.has(message.seq)) {
-        return false;
-      }
-      return !recaps.some(
-        (recap) =>
-          representedRecapIds.has(recap.id) &&
-          recap.seq_from <= message.seq &&
-          message.seq <= recap.seq_to,
-      );
-    });
-    const finalLiveCosts = finalLive.map(messageTokens);
-    const finalLiveTokens = finalLiveCosts.reduce((sum, value) => sum + value, 0);
-
-    // Last resort: trim oldest live messages until the live window fits its
-    // token budget and the remaining memory fits the overall prompt budget.
-    const memoryTokens = memoryTokensOf(components);
-    const allowedLive = Math.max(0, Math.min(liveBudget, budget - memoryTokens));
-    let start = 0;
-    let keptLiveTokens = finalLiveTokens;
-    // Keep at least the newest live message: trimming the entire live window
-    // would drop the current turn from the prompt.
-    const maxDrop = Math.max(0, finalLive.length - 1);
-    while (start < maxDrop && keptLiveTokens > allowedLive) {
-      keptLiveTokens -= finalLiveCosts[start] ?? 0;
-      start += 1;
-    }
-    const keptLive = start === 0 ? finalLive : finalLive.slice(start);
-
-    const tailText = buildTailText(components);
-    const result: MemoryResult = { history: keptLive };
     if (components.headText !== "" && components.headRecaps.length > 0) {
       result.summary = {
         seqFrom: Math.min(...components.headRecaps.map((recap) => recap.seq_from)),
