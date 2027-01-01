@@ -94,6 +94,17 @@ describe("POST /api/chats (greeting parity)", () => {
     expect(repos.messages.listActive(chat.id)).toEqual([]);
   });
 
+  it("does not persist variable side effects from inactive alternate greetings", async () => {
+    const sideEffectId = repos.characters.create({
+      name: "Moody",
+      first_mes: "{{setvar::mood::happy}}Hello.",
+      alternate_greetings: ["{{setvar::mood::sad}}Hi.", "{{setvar::mood::angry}}Hey."],
+    }).id;
+    const { chat, greeting } = await createChat({ character_id: sideEffectId });
+    expect(greeting?.variants.map((variant) => variant.content)).toEqual(["Hello.", "Hi.", "Hey."]);
+    expect(repos.variables.list("chat", chat.id)).toEqual({ mood: "happy" });
+  });
+
   it("404s on unknown character/persona and 400s on an invalid body", async () => {
     const unknownCharacter = await app.request(
       "/api/chats",
@@ -242,10 +253,12 @@ describe("chat list / get / patch / delete", () => {
 
   it("deletes a chat and then it is gone", async () => {
     const { chat } = await createChat({ character_id: characterId });
+    repos.variables.set("chat", chat.id, "mood", "happy");
     const res = await app.request(`/api/chats/${chat.id}`, { method: "DELETE" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect((await app.request(`/api/chats/${chat.id}`)).status).toBe(404);
     expect((await app.request(`/api/chats/${chat.id}`, { method: "DELETE" })).status).toBe(404);
+    expect(repos.variables.list("chat", chat.id)).toEqual({});
   });
 });

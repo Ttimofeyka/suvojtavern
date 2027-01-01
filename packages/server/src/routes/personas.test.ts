@@ -15,6 +15,7 @@ import type { RouteDeps } from "../routes-deps";
 import { personasRoutes } from "./personas";
 
 let app: Hono;
+let repos: ReturnType<typeof createRepositories>;
 
 const jsonInit = (method: string, body: unknown): RequestInit => ({
   method,
@@ -25,7 +26,7 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
 beforeEach(() => {
   const db = openDatabase(":memory:");
   runMigrations(db, migrations);
-  const repos = createRepositories(db);
+  repos = createRepositories(db);
   const deps: RouteDeps = {
     repos,
     gateway: createGateway({ repos }),
@@ -94,6 +95,18 @@ describe("personas routes", () => {
     expect(await res.json()).toEqual({ ok: true });
     expect((await app.request(`/api/personas/${bob.id}`)).status).toBe(404);
     expect((await app.request(`/api/personas/${bob.id}`, { method: "DELETE" })).status).toBe(404);
+  });
+
+  it("deletes a persona still bound to a chat and clears the chat reference", async () => {
+    const bob = await createPersona({ name: "Bob" });
+    const character = repos.characters.create({ name: "Sera" });
+    const chat = repos.chats.create({ character_id: character.id, persona_id: bob.id });
+
+    const res = await app.request(`/api/personas/${bob.id}`, { method: "DELETE" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(repos.personas.get(bob.id)).toBeNull();
+    expect(repos.chats.get(chat.id)?.persona_id).toBeNull();
   });
 });
 

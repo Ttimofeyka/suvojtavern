@@ -2,10 +2,49 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import type { Character, Chat, Persona } from "@suvoj/core";
+import type { Character, Chat, Persona, VariableScope, VariablesRepository } from "@suvoj/core";
 import { engine } from "@suvoj/core";
 import type { Repos } from "../routes-deps";
 import type { MessageGroup, MessageVariant } from "./messages";
+
+/**
+ * Read-only variable view for evaluating inactive alternate greetings. The
+ * overlay keeps `{{setvar}}` visible to a later `{{getvar}}` in the same text
+ * while writes never reach the chat's stored variables: only the active
+ * greeting should be allowed to mutate chat state.
+ */
+function readOnlyVariables(repo: VariablesRepository): VariablesRepository {
+  const overlay = new Map<string, unknown>();
+  const keyOf = (scope: VariableScope, scopeId: string | null, key: string): string =>
+    `${scope}\u0000${scope === "global" ? "" : (scopeId ?? "")}\u0000${key}`;
+  const prefixOf = (scope: VariableScope, scopeId: string | null): string =>
+    `${scope}\u0000${scope === "global" ? "" : (scopeId ?? "")}\u0000`;
+  return {
+    get: <T>(scope: VariableScope, scopeId: string | null, key: string): T | null => {
+      const composite = keyOf(scope, scopeId, key);
+      return (
+        overlay.has(composite) ? overlay.get(composite) : repo.get<T>(scope, scopeId, key)
+      ) as T | null;
+    },
+    set: <T>(scope: VariableScope, scopeId: string | null, key: string, value: T): void => {
+      overlay.set(keyOf(scope, scopeId, key), value);
+    },
+    delete: (scope: VariableScope, scopeId: string | null, key: string): boolean => {
+      overlay.delete(keyOf(scope, scopeId, key));
+      return false;
+    },
+    list: (scope: VariableScope, scopeId: string | null): Record<string, unknown> => {
+      const out = { ...repo.list(scope, scopeId) };
+      const prefix = prefixOf(scope, scopeId);
+      for (const [composite, value] of overlay) {
+        if (composite.startsWith(prefix)) {
+          out[composite.slice(prefix.length)] = value;
+        }
+      }
+      return out;
+    },
+  } as unknown as VariablesRepository;
+}
 
 /**
  * Inserts the opening message of a fresh chat with SillyTavern parity:
@@ -57,7 +96,10 @@ export function insertGreeting(
     const variant = repos.messages.addVariant(
       chat.id,
       greeting.id,
-      engine.evaluateMacros(alternate, macros),
+      engine.evaluateMacros(alternate, {
+        ...macros,
+        vars: readOnlyVariables(repos.variables),
+      }),
       "assistant",
       { name: character.name },
     );

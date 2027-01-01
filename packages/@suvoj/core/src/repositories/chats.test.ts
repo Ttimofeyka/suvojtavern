@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { createTestDb } from "../test-utils";
 import { CharactersRepository } from "./characters";
 import { ChatsRepository } from "./chats";
+import { VariablesRepository } from "./kv";
 import { MessagesRepository } from "./messages";
 import { PersonasRepository } from "./personas";
 import { SummariesRepository } from "./summaries";
@@ -133,7 +134,7 @@ describe("ChatsRepository.forkChat", () => {
     expect(() => chats.forkChat("missing")).toThrow();
   });
 
-  it("copies summaries clamped to the fork point with fresh ids", () => {
+  it("copies only summaries fully inside the fork prefix with fresh ids", () => {
     const parent = chats.create({ character_id: characterId, title: "Main" });
     messages.insertMessage(parent.id, { role: "user", content: "one" });
     messages.insertMessage(parent.id, { role: "assistant", content: "two" });
@@ -141,26 +142,37 @@ describe("ChatsRepository.forkChat", () => {
     messages.insertMessage(parent.id, { role: "assistant", content: "four" });
 
     const s1 = summaries.create(parent.id, { level: 0, seq_from: 1, seq_to: 2, summary: "a" });
-    const s2 = summaries.create(parent.id, { level: 0, seq_from: 3, seq_to: 4, summary: "b" });
-    const s3 = summaries.create(parent.id, { level: 1, seq_from: 1, seq_to: 4, summary: "c" });
+    summaries.create(parent.id, { level: 0, seq_from: 3, seq_to: 4, summary: "b" });
+    summaries.create(parent.id, { level: 1, seq_from: 1, seq_to: 4, summary: "c" });
     const parentBefore = summaries.list(parent.id);
 
     const fork = chats.forkChat(m3.id);
     const copied = summaries.list(fork.id);
-    expect(copied.map((s) => [s.level, s.seq_from, s.seq_to])).toEqual([
-      [0, 1, 2],
-      [0, 3, 3],
-      [1, 1, 3],
-    ]);
+    // [1..2] fits the prefix; [3..4] and [1..4] cross the fork point and are
+    // dropped rather than leaking their post-fork text into the branch.
+    expect(copied.map((s) => [s.level, s.seq_from, s.seq_to])).toEqual([[0, 1, 2]]);
 
     const childIds = new Set(copied.map((s) => s.id));
-    const parentIds = new Set([s1.id, s2.id, s3.id]);
+    const parentIds = new Set([s1.id]);
     for (const id of childIds) {
       expect(parentIds.has(id)).toBe(false);
     }
 
     // The parent's rows are untouched.
     expect(summaries.list(parent.id)).toEqual(parentBefore);
+  });
+
+  it("keeps a summary ending exactly at the fork point", () => {
+    const parent = chats.create({ character_id: characterId });
+    messages.insertMessage(parent.id, { role: "user", content: "one" });
+    const m2 = messages.insertMessage(parent.id, { role: "assistant", content: "two" });
+    messages.insertMessage(parent.id, { role: "user", content: "three" });
+    summaries.create(parent.id, { level: 0, seq_from: 1, seq_to: 2, summary: "prefix" });
+
+    const fork = chats.forkChat(m2.id);
+    expect(summaries.list(fork.id).map((s) => [s.seq_from, s.seq_to, s.summary])).toEqual([
+      [1, 2, "prefix"],
+    ]);
   });
 
   it("drops summaries that start after the fork point", () => {
@@ -209,7 +221,7 @@ describe("ChatsRepository.forkChat", () => {
     expect(summaries.list(fork.id).map((s) => s.summary)).toEqual(["original"]);
   });
 
-  it("copies only summaries starting at seq 1 when forking the first message", () => {
+  it("drops summaries crossing the fork point even when forking the first message", () => {
     const parent = chats.create({ character_id: characterId });
     const m1 = messages.insertMessage(parent.id, { role: "user", content: "one" });
     messages.insertMessage(parent.id, { role: "assistant", content: "two" });
@@ -219,8 +231,41 @@ describe("ChatsRepository.forkChat", () => {
     summaries.create(parent.id, { level: 0, seq_from: 2, seq_to: 3, summary: "later" });
 
     const fork = chats.forkChat(m1.id);
-    expect(summaries.list(fork.id).map((s) => [s.seq_from, s.seq_to, s.summary])).toEqual([
-      [1, 1, "head"],
-    ]);
+    expect(summaries.list(fork.id)).toEqual([]);
+  });
+
+  it("copies chat-scoped variables and keeps them independent from the parent", () => {
+    const parent = chats.create({ character_id: characterId });
+    const vars = new VariablesRepository(db);
+    vars.set("chat", parent.id, "mood", "happy");
+    vars.set("chat", parent.id, "turn", 3);
+    vars.set("global", null, "shared", "global");
+    const m1 = messages.insertMessage(parent.id, { role: "user", content: "one" });
+
+    const fork = chats.forkChat(m1.id);
+    expect(vars.list("chat", fork.id)).toEqual({ mood: "happy", turn: 3 });
+    expect(vars.list("chat", parent.id)).toEqual({ mood: "happy", turn: 3 });
+
+    vars.set("chat", parent.id, "mood", "angry");
+    expect(vars.list("chat", fork.id).mood).toBe("happy");
+  });
+
+  it("clears chat-scoped variables and branch back-references on delete", () => {
+    const vars = new VariablesRepository(db);
+    const parent = chats.create({ character_id: characterId });
+    const m1 = messages.insertMessage(parent.id, { role: "user", content: "one" });
+    const child = chats.forkChat(m1.id);
+    vars.set("chat", parent.id, "mood", "happy");
+    vars.set("chat", child.id, "mood", "sad");
+
+    expect(chats.delete(child.id)).toBe(true);
+    expect(chats.get(parent.id)?.active_branch).toBeNull();
+    expect(vars.list("chat", child.id)).toEqual({});
+
+    const child2 = chats.forkChat(m1.id);
+    expect(chats.get(child2.id)?.branch_root_id).toBe(m1.id);
+    expect(chats.delete(parent.id)).toBe(true);
+    expect(chats.get(child2.id)?.branch_root_id).toBeNull();
+    expect(vars.list("chat", parent.id)).toEqual({});
   });
 });

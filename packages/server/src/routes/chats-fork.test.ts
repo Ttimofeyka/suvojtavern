@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { createGateway } from "../gateway";
 import type { RouteDeps } from "../routes-deps";
 import { chatsRoutes } from "./chats";
+import { messagesRoutes } from "./messages";
 import { summariesRoutes } from "./summaries";
 
 let app: Hono;
@@ -34,6 +35,7 @@ beforeEach(async () => {
   };
   app = new Hono();
   app.route("/", chatsRoutes(deps));
+  app.route("/", messagesRoutes(deps));
   app.route("/", summariesRoutes(deps));
   characterId = repos.characters.create({
     name: "Seraphina",
@@ -172,7 +174,7 @@ describe("POST /api/chats/:id/fork — layered memories", () => {
     return { m3 };
   }
 
-  it("copies the parent's summaries clamped to the fork point", async () => {
+  it("copies only summaries fully inside the fork prefix with fresh ids", async () => {
     const { m3 } = seedMessages();
     const a = repos.summaries.create(chatId, {
       level: 0,
@@ -204,11 +206,9 @@ describe("POST /api/chats/:id/fork — layered memories", () => {
     const childId = ((await res.json()) as { id: string }).id;
 
     const child = await listSummaries(childId);
-    expect(child.map((s) => [s.level, s.seq_from, s.seq_to, s.summary])).toEqual([
-      [0, 1, 2, "a"],
-      [0, 3, 3, "b"], // [3..4] clamped to the fork point (seq 3)
-      [1, 1, 3, "c"], // [1..4] clamped to the fork point (seq 3)
-    ]);
+    // [1..2] fits the prefix; [3..4] and [1..4] cross the fork point and are
+    // dropped so their post-fork text cannot leak into the branch.
+    expect(child.map((s) => [s.level, s.seq_from, s.seq_to, s.summary])).toEqual([[0, 1, 2, "a"]]);
     expect(child.every((s) => s.chat_id === childId)).toBe(true);
     // Copies are fresh rows: no id is shared with the parent.
     const parentIds = new Set([a.id, b.id, c.id]);
@@ -280,5 +280,101 @@ describe("POST /api/chats/:id/fork — layered memories", () => {
     const childId = ((await res.json()) as { id: string }).id;
 
     expect((await listSummaries(childId)).map((s) => s.summary)).toEqual(["before"]);
+  });
+});
+
+describe("POST /api/chats/:id/fork — chat state", () => {
+  it("copies chat-scoped variables into the fork", async () => {
+    repos.variables.set("chat", chatId, "mood", "calm");
+    const m2 = repos.messages.insertMessage(chatId, { role: "user", content: "hello" });
+    const res = await app.request(
+      `/api/chats/${chatId}/fork`,
+      jsonInit("POST", { from_message_id: m2.id }),
+    );
+    expect(res.status).toBe(201);
+    const childId = ((await res.json()) as { id: string }).id;
+    expect(repos.variables.list("chat", childId)).toEqual({ mood: "calm" });
+  });
+
+  it("copies Chronicle memory through the fork point and drops future windows", async () => {
+    repos.messages.insertMessage(chatId, { role: "user", content: "m2" }); // seq 2
+    const m3 = repos.messages.insertMessage(chatId, { role: "assistant", content: "m3" }); // seq 3
+    repos.messages.insertMessage(chatId, { role: "user", content: "m4" }); // seq 4
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 1,
+      seq_to: 2,
+      recap: { recap: "recap 1-2", tokens: 2 },
+      events: [{ summary: "event 1-2", content_hash: "hash-1-2" }],
+      dossierPatches: [
+        {
+          kind: "npc",
+          name: "Mira",
+          summary: "Mira summary",
+          operations: [{ op: "add", fact: "met at the gate", source_seqs: [1] }],
+        },
+      ],
+      last_processed_seq: 2,
+    });
+    repos.chronicle.commitWindow(chatId, {
+      seq_from: 3,
+      seq_to: 4,
+      recap: { recap: "future recap 3-4", tokens: 2 },
+      events: [{ summary: "future event 3-4", content_hash: "hash-3-4" }],
+      dossierPatches: [
+        {
+          kind: "npc",
+          name: "Mira",
+          summary: "future summary",
+          operations: [{ op: "add", fact: "future fact", source_seqs: [3] }],
+        },
+      ],
+      last_processed_seq: 4,
+    });
+
+    const res = await app.request(
+      `/api/chats/${chatId}/fork`,
+      jsonInit("POST", { from_message_id: m3.id }),
+    );
+    expect(res.status).toBe(201);
+    const childId = ((await res.json()) as { id: string }).id;
+
+    expect(repos.chronicle.listRecaps(childId).map((r) => [r.seq_from, r.seq_to, r.recap])).toEqual(
+      [[1, 2, "recap 1-2"]],
+    );
+    const events = repos.chronicle.listEvents(childId);
+    expect(events.map((e) => e.summary)).toEqual(["event 1-2"]);
+    const [childRecap] = repos.chronicle.listRecaps(childId);
+    expect(events[0]?.window_id).toBe(childRecap?.id);
+
+    const dossiers = repos.chronicle.listDossiers(childId);
+    expect(dossiers).toHaveLength(1);
+    expect(dossiers[0]?.facts.map((f) => f.fact)).toEqual(["met at the gate"]);
+    expect(dossiers[0]?.summary).toBe("");
+    expect(dossiers[0]?.facts[0]?.source_event_ids[0]).toBe(events[0]?.id);
+    expect(repos.chronicle.getState(childId)?.last_processed_seq).toBe(2);
+  });
+
+  it("clears branch references when a branch or fork point is deleted", async () => {
+    const m2 = repos.messages.insertMessage(chatId, { role: "user", content: "hello" });
+    const first = await app.request(
+      `/api/chats/${chatId}/fork`,
+      jsonInit("POST", { from_message_id: m2.id }),
+    );
+    const childId = ((await first.json()) as { id: string }).id;
+    expect(repos.chats.get(chatId)?.active_branch).toBe(childId);
+
+    await app.request(`/api/chats/${childId}`, { method: "DELETE" });
+    expect(repos.chats.get(chatId)?.active_branch).toBeNull();
+
+    const second = await app.request(
+      `/api/chats/${chatId}/fork`,
+      jsonInit("POST", { from_message_id: m2.id }),
+    );
+    const child2Id = ((await second.json()) as { id: string }).id;
+    expect(repos.chats.get(child2Id)?.branch_root_id).toBe(m2.id);
+
+    const del = await app.request(`/api/messages/${m2.id}`, { method: "DELETE" });
+    expect(del.status).toBe(200);
+    expect(repos.chats.get(child2Id)?.branch_root_id).toBeNull();
   });
 });

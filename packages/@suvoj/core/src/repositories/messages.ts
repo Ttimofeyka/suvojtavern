@@ -331,6 +331,9 @@ export class MessagesRepository {
       } else if (target.active) {
         stmt(this.db, "UPDATE messages SET active = 1 WHERE id = ?").run(target.variant_of);
       }
+      stmt(this.db, "UPDATE chats SET branch_root_id = NULL WHERE branch_root_id = ?").run(
+        messageId,
+      );
       stmt(this.db, "DELETE FROM messages WHERE id = ?").run(messageId);
       this.touchChat(target.chat_id);
     })();
@@ -364,6 +367,11 @@ export class MessagesRepository {
       this.hooks.emit("beforeDelete", { chatId: target.chat_id, message });
     }
     const deleted = this.db.transaction(() => {
+      stmt(
+        this.db,
+        `UPDATE chats SET branch_root_id = NULL
+         WHERE branch_root_id IN (SELECT id FROM messages WHERE chat_id = ? AND seq = ?)`,
+      ).run(target.chat_id, target.seq);
       const removed = stmt(this.db, "DELETE FROM messages WHERE chat_id = ? AND seq = ?").run(
         target.chat_id,
         target.seq,
@@ -401,6 +409,11 @@ export class MessagesRepository {
       this.hooks.emit("beforeDelete", { chatId, message: target });
     }
     const deleted = this.db.transaction(() => {
+      stmt(
+        this.db,
+        `UPDATE chats SET branch_root_id = NULL
+         WHERE branch_root_id IN (SELECT id FROM messages WHERE chat_id = ? AND seq >= ?)`,
+      ).run(chatId, fromSeq);
       const remove = stmt(this.db, "DELETE FROM messages WHERE chat_id = ? AND seq >= ?");
       const deleted = remove.run(chatId, fromSeq).changes;
       if (deleted > 0) {

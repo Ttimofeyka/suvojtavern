@@ -74,7 +74,15 @@ export class PersonasRepository {
     return this.get(id);
   }
 
+  /**
+   * Deletes a persona and detaches it from any chats first. `chats.persona_id`
+   * is a restrictive FK (nullable, no ON DELETE action), so without this a
+   * persona bound to a chat would fail the delete with a foreign-key error.
+   */
   delete(id: string): boolean {
-    return stmt(this.db, "DELETE FROM personas WHERE id = ?").run(id).changes > 0;
+    return this.db.transaction((): boolean => {
+      stmt(this.db, "UPDATE chats SET persona_id = NULL WHERE persona_id = ?").run(id);
+      return stmt(this.db, "DELETE FROM personas WHERE id = ?").run(id).changes > 0;
+    })();
   }
 }
