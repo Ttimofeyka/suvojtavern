@@ -2,24 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/*
- * Memory strategy panel (Settings → Memory) — MemoryStrategyPanel.tsx.
- *
- * Panel-specific additions to the settings vocabulary in views.css
- * (strategy cards, settings rows, steppers) plus the three self-playing
- * strategy demos.
- *
- * Demo keyframes animate transform/opacity ONLY, so the global
- * prefers-reduced-motion kill in base.css stays valid. The kill ends every
- * animation instantly, which drops the demo elements back onto their base
- * styles — those double as each strategy's static "end state" poster
- * (oldest turns already trimmed / compressed away).
- */
-
-/* --- Strategy cards ------------------------------------------------------------------------------------ */
-
-/* Extends .strategy-option/.strategy-dot/.strategy-label (views.css) with
-    a title + description pair inside the label. */
 .strategy-name {
   font-weight: var(--fw-body-semibold);
 }
@@ -32,9 +14,6 @@
   line-height: var(--lh-caption);
 }
 
-/* --- Per-strategy config editors -------------------------------------------------------------------- */
-
-/* Label row above the summarization prompt textarea. */
 .memory-prompt-head {
   display: flex;
   align-items: center;
@@ -43,779 +22,342 @@
   gap: var(--space-2);
 }
 
-/* --- Strategy demos --------------------------------------------------------------------------------------- */
-/*
- * The demos loop one self-contained cycle: the stage fades in, the
- * choreography plays out, and the stage fades out again so the loop
- * restarts without a visible snap. Children use the same duration so they
- * stay in sync; timing lives in each keyframe's percentages, never in
- * animation-delay. Trim runs an 8s cycle; the layered demo takes 11s;
- * Chronicle takes 12s — extraction, story-time stamps, and retrieval each
- * need room to read. All cycle lengths derive from --motion-scale, so
- * "subtle" quickens the loop (and "off" neutralizes the animations outright,
- * see below).
- */
-
+/* The same story plays once in each strategy. Base styles are the finished
+   illustration, including when the user turns motion off mid-scene. */
 .memory-demo {
-  /* Scales with the motion-intensity preference; the base value is the
-     DESIGN.md reference timing. */
-  --demo-cycle: calc(8s * var(--motion-scale));
-
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: var(--space-2);
+  font-size: var(--fs-caption);
 }
 
 .memory-demo-stage {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 12px;
+  --wash: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  --ink: color-mix(in srgb, var(--accent) 45%, var(--fg));
+  --rim: color-mix(in srgb, var(--accent) 30%, transparent);
   border: var(--hairline);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--fg) 3%, transparent);
+  border-radius: var(--radius-xl);
+  padding: 8px clamp(10px, 3%, 20px) 14px;
   overflow: hidden;
-  animation: mem-cycle var(--demo-cycle) var(--ease-in-out) infinite;
+  background: radial-gradient(ellipse at top, var(--wash), transparent 80%), var(--surface-1);
 }
 
-/* A chat message bar. Kept/verbatim bars carry a whisper of the accent. */
-.demo-msg {
-  display: block;
-  height: 9px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--fg) 14%, transparent);
-}
-
-.demo-msg.demo-kept {
-  background: color-mix(in srgb, var(--accent) 38%, transparent);
-}
-
-/* --- Demo: trim -------------------------------------------------------------------------------------------------- */
-
-/* Base state ghosts the dropped bars — the reduced-motion poster shows the
-    post-trim history. During the loop the keyframes take them from solid to
-    dropped, oldest first, as the budget sawtooth peaks. */
-.memory-trim .demo-old {
-  opacity: 0.18;
-  animation-duration: var(--demo-cycle);
-  animation-timing-function: var(--ease-in-out);
-  animation-iteration-count: infinite;
-}
-
-/* The pre-gating selectors here sat at specificity (0,3,0), a tie with the
-   design.css `:root[data-motion="off"] .memory-demo *` kill; since
-   memory.css loads after design.css, an ungated rule would win the tie and
-   keep the drop animation alive under motion=off. Adding
-   :root:not([data-motion="off"]) removes the rule from the cascade entirely
-   when motion is off (when it does match, it is (0,5,0)) — so it is
-   order-independent and beats the kill's (0,3,0). */
-:root:not([data-motion="off"]) .memory-trim .demo-old:nth-child(1) {
-  animation-name: mem-drop-1;
-}
-
-:root:not([data-motion="off"]) .memory-trim .demo-old:nth-child(2) {
-  animation-name: mem-drop-2;
-}
-
-:root:not([data-motion="off"]) .memory-trim .demo-old:nth-child(3) {
-  animation-name: mem-drop-3;
-}
-
-/* The meter row: tiny label + a track whose fill grows via scaleX only. */
-.demo-budget {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: 3px;
-}
-
-.demo-budget-label {
-  flex: none;
-  color: var(--fg-faint);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  letter-spacing: var(--ls-badge);
-  white-space: nowrap;
-}
-
-.demo-budget-track {
-  position: relative;
-  flex: 1;
-  height: 12px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--fg) 7%, transparent);
-  overflow: hidden;
-}
-
-.demo-budget-fill {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: color-mix(in srgb, var(--accent) 55%, transparent);
-  transform-origin: left center;
-  transform: scaleX(0.55);
-  animation: mem-budget var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-/* --- Demo: layered summaries ------------------------------------------------------------------------------- */
-
-/* The layered choreography runs its own, longer cycle (see the shared demo
-    note above). */
-.memory-layered {
-  --demo-cycle: calc(11s * var(--motion-scale));
-}
-
-/* A chip row with its depth label on the left. */
-.demo-layer {
+.memory-demo-head,
+.memory-demo-head strong,
+.memory-result {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 
-.demo-layer-label {
-  flex: none;
-  width: 44px;
-  color: var(--fg-faint);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  letter-spacing: var(--ls-badge);
-}
-
-/* Summary chips: the injection-template-wrapped snippet look. Level 0 are
-    neutral, level 1 (the roll-up) is accented. Text-only, so the chip is a
-    block that ellipsizes when the panel gets narrow. */
-.demo-chips {
-  display: flex;
-  flex: 1;
-  gap: 6px;
-  min-width: 0;
-}
-
-.demo-chip {
-  display: block;
-  height: 17px;
-  padding: 0 10px;
-  border: var(--hairline);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
-  color: var(--fg-muted);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  line-height: 17px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.demo-chip-l1 {
-  flex: none;
-  max-width: 100%;
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--fg);
-  font-weight: var(--fw-badge);
-}
-
-/* Level-0 chips: equal thirds of the row, surfacing one per chunk as the
-    messages below collapse. The base (reduced-motion poster) SHOWS the
-    chips — one summarized snippet per chunk is the demo's steady state,
-    so the poster band is never blank — while the running keyframes still
-    choreograph them from hidden to visible (their explicit opacity
-    values override the base while the animation runs).
-
-    The pre-gating :nth-child selectors below sat at specificity (0,3,0),
-    tying the design.css `:root[data-motion="off"] .memory-demo *` kill.
-    Since memory.css loads after design.css, an ungated rule would win the
-    tie and keep looping under motion=off. Adding
-    :root:not([data-motion="off"]) removes the rule from the cascade entirely
-    when motion is off (when it does match, it is (0,5,0)) — so it is
-    order-independent and beats the kill's (0,3,0). */
-.memory-layered .demo-chip-l0 {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-:root:not([data-motion="off"]) .memory-layered .demo-chip-l0:nth-child(1) {
-  animation: mem-l0-a var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-:root:not([data-motion="off"]) .memory-layered .demo-chip-l0:nth-child(2) {
-  animation: mem-l0-b var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-:root:not([data-motion="off"]) .memory-layered .demo-chip-l0:nth-child(3) {
-  animation: mem-l0-c var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-:root:not([data-motion="off"]) .memory-layered .demo-chip-l1 {
-  animation: mem-l1-in var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-/* The covered messages: dimmed bars wearing the eye-off mark. The base
-    (reduced-motion poster) shows them already ghosted; the loop replays
-    them getting marked right before the chips surface. */
-.demo-old-block {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-top: 2px;
-}
-
-.demo-ghost {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.demo-ghost-bar {
-  display: block;
-  height: 9px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--fg) 14%, transparent);
-  opacity: 0.45;
-  animation: mem-ghost-bar var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-.demo-ghost-icon {
-  flex: none;
-  color: var(--fg-faint);
-  animation: mem-ghost-mark var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-/* Annotation tying the ghost rows to their fate. */
-.demo-note {
-  color: var(--fg-faint);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  letter-spacing: var(--ls-badge);
-  animation: mem-note-in var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-/* The coverage boundary: everything below it stays in the prompt verbatim. */
-.demo-divider {
-  display: block;
-  border-top: 1px dashed var(--border-strong);
-}
-
-.demo-live {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.demo-live .demo-msg {
-  flex: 1;
-}
-
-.demo-tag {
-  flex: none;
-  color: var(--fg-faint);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  letter-spacing: var(--ls-badge);
-}
-
-/* --- Demo: chronicle ---------------------------------------------------------------------------------------- */
-
-.memory-chronicle {
-  --demo-cycle: calc(12s * var(--motion-scale));
-}
-
-.demo-chronicle-head {
-  display: flex;
-  align-items: center;
+.memory-demo-head {
   justify-content: space-between;
-  gap: var(--space-2);
+  min-height: 34px;
 }
 
-.demo-chronicle-time {
-  color: var(--accent);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-badge);
-  letter-spacing: var(--ls-badge);
-}
-
-.demo-chronicle-badge {
+.memory-demo-head svg,
+.memory-result svg {
+  color: var(--ink);
   flex: none;
-  padding: 0 7px;
-  border: var(--hairline);
-  border-radius: var(--radius-full);
+}
+
+.memory-demo-head .btn {
+  padding: 4px 8px;
+  font-size: inherit;
   color: var(--fg-muted);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  line-height: 16px;
 }
 
-.demo-chronicle-row,
-.demo-chronicle-tail {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
+.memory-scene {
+  display: grid;
+  gap: 14px;
+  max-width: 34rem;
+  margin: 10px auto 0;
+  text-align: center;
+  text-wrap: balance;
 }
 
-.demo-chronicle-label {
-  flex: none;
-  width: 58px;
-  color: var(--fg-faint);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  letter-spacing: var(--ls-badge);
+.memory-story {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  position: relative;
 }
 
-.demo-chronicle-card {
-  display: block;
-  min-width: 0;
-  height: 17px;
-  padding: 0 9px;
-  border: var(--hairline);
-  border-radius: var(--radius-full);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  line-height: 17px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.memory-story::before {
+  content: "";
+  position: absolute;
+  inset: 19px 16.667% auto;
+  border-top: 2px dashed var(--rim);
+  transform-origin: left;
 }
 
-.demo-chronicle-card.is-head {
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--fg);
-}
-
-.demo-chronicle-timeline {
+.memory-beat {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 2px 0 2px 4px;
-  border-left: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
-}
-
-.demo-chronicle-node {
-  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  line-height: 1.25;
+  padding-inline: 2px;
+}
+
+.memory-beat small {
   color: var(--fg-muted);
-  font-size: var(--fs-badge);
-  line-height: 14px;
 }
 
-.demo-chronicle-dot {
-  flex: none;
-  width: 5px;
-  height: 5px;
+.memory-symbol {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 3px;
+  border-radius: 50%;
+  border: 1px solid var(--rim);
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.memory-question {
+  justify-self: end;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  padding: 7px 14px;
+  font-weight: var(--fw-body-semibold);
+}
+
+.memory-result {
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--wash);
+  border: 1px solid var(--rim);
+}
+
+.memory-result > span:first-of-type {
+  max-width: calc(100% - 26px);
+}
+
+.memory-meter {
+  flex: 1 0 70px;
+  height: 6px;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: var(--rim);
 }
 
-.demo-chronicle-chips {
-  display: flex;
-  flex: 1;
-  gap: 5px;
-  min-width: 0;
-}
-
-.demo-chronicle-chip {
+.memory-meter::before {
   display: block;
-  flex: 1 1 0;
-  min-width: 0;
-  height: 17px;
-  padding: 0 7px;
-  border: var(--hairline);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--fg) 7%, transparent);
-  color: var(--fg-muted);
-  font-size: var(--fs-badge);
-  font-weight: var(--fw-micro);
-  line-height: 17px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  content: "";
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: left;
+  transform: scaleX(0.5);
 }
 
-/* Base poster (reduced motion) shows the finished timeline and tail; the
-   gated keyframes replay their entrance without relying on animation-delay. */
-:root:not([data-motion="off"]) .memory-chronicle .demo-chronicle-time {
-  animation: mem-chronicle-time var(--demo-cycle) var(--ease-in-out) infinite;
+[data-strategy="trim"] .memory-beat:not(:last-child) {
+  opacity: 0.38;
 }
 
-:root:not([data-motion="off"]) .memory-chronicle .demo-chronicle-badge {
-  animation: mem-chronicle-badge var(--demo-cycle) var(--ease-in-out) infinite;
+[data-strategy="chronicle"] .memory-beat:first-child .memory-symbol {
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: 0 0 0 4px var(--rim);
 }
 
-:root:not([data-motion="off"]) .memory-chronicle .demo-chronicle-card.is-head {
-  animation: mem-chronicle-head var(--demo-cycle) var(--ease-in-out) infinite;
+/* All tracks share a clock. The first second builds the timeline; after
+   the question lands, only the relevant memories respond. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]) [data-playing="true"] .memory-scene {
+    --cycle: calc(4.5s * var(--motion-scale));
+    --bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    & .memory-story::before {
+      animation: memory-line var(--cycle) ease-in-out;
+    }
+
+    & .memory-symbol {
+      animation: memory-pop calc(420ms * var(--motion-scale)) var(--bounce) backwards;
+    }
+
+    & .memory-beat:nth-child(2) .memory-symbol {
+      animation-delay: calc(var(--cycle) * 0.1);
+    }
+
+    & .memory-beat:last-child .memory-symbol {
+      animation-delay: calc(var(--cycle) * 0.2);
+    }
+
+    & .memory-question {
+      animation: memory-chat var(--cycle) var(--ease-out);
+    }
+
+    & .memory-result {
+      animation: memory-answer var(--cycle) var(--ease-out);
+    }
+
+    & .memory-result svg {
+      animation: memory-pop calc(420ms * var(--motion-scale)) var(--bounce)
+        calc(var(--cycle) * 0.78) backwards;
+    }
+
+    &[data-strategy="summaries"] .memory-beat {
+      --fold: 0%;
+      animation: memory-fold var(--cycle) ease-in-out;
+    }
+
+    /* Clear the labels before the icons meet, even on a narrow screen. */
+    &[data-strategy="summaries"] .memory-beat > span:last-child {
+      animation: memory-label var(--cycle) ease-in-out;
+    }
+
+    &[data-strategy="summaries"] .memory-beat:first-child {
+      --fold: 100%;
+    }
+
+    &[data-strategy="summaries"] .memory-beat:last-child {
+      --fold: -100%;
+    }
+
+    &[data-strategy="trim"] .memory-beat:not(:last-child) {
+      animation: memory-trim var(--cycle) ease-in-out;
+    }
+
+    &[data-strategy="trim"] .memory-beat:nth-child(2) {
+      animation-delay: calc(var(--cycle) * 0.1);
+      animation-fill-mode: backwards;
+    }
+
+    & .memory-meter::before {
+      animation: memory-space var(--cycle) ease-in-out;
+    }
+
+    &[data-strategy="chronicle"] .memory-beat:first-child {
+      animation: memory-recall var(--cycle) ease-in-out;
+    }
+  }
 }
 
-:root:not([data-motion="off"]) .memory-chronicle .demo-node-a {
-  animation: mem-chronicle-node-a var(--demo-cycle) var(--ease-in-out) infinite;
+@keyframes memory-pop {
+  from {
+    transform: scale(0.45) rotate(-15deg);
+    opacity: 0;
+  }
 }
 
-:root:not([data-motion="off"]) .memory-chronicle .demo-node-b {
-  animation: mem-chronicle-node-b var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-:root:not([data-motion="off"]) .memory-chronicle .demo-node-c {
-  animation: mem-chronicle-node-c var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-:root:not([data-motion="off"]) .memory-chronicle .demo-chip-a {
-  animation: mem-chronicle-chip-a var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-:root:not([data-motion="off"]) .memory-chronicle .demo-chip-b {
-  animation: mem-chronicle-chip-b var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-:root:not([data-motion="off"]) .memory-chronicle .demo-chip-c {
-  animation: mem-chronicle-chip-c var(--demo-cycle) var(--ease-in-out) infinite;
-}
-
-/* --- Demo keyframes --------------------------------------------------------------------------------------------- */
-
-/* Stage seam: fade the whole demo out at the loop end, back in at the start. */
-@keyframes mem-cycle {
+@keyframes memory-line {
   0% {
-    opacity: 0;
+    transform: scaleX(0);
   }
-
-  6% {
-    opacity: 1;
-  }
-
-  90% {
-    opacity: 1;
-  }
-
+  24%,
   100% {
-    opacity: 0;
+    transform: scaleX(1);
   }
 }
 
-/* Oldest messages drop out, one per budget peak. */
-@keyframes mem-drop-1 {
+@keyframes memory-chat {
   0%,
-  15% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  22%,
-  100% {
+  30% {
     opacity: 0;
-    transform: translateY(-10px);
+    transform: translate(14px, 6px);
+  }
+  42%,
+  100% {
+    opacity: 1;
+    transform: none;
   }
 }
 
-@keyframes mem-drop-2 {
+@keyframes memory-answer {
   0%,
-  37% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  44%,
-  100% {
+  72% {
     opacity: 0;
-    transform: translateY(-10px);
+    transform: translateY(-9px);
   }
-}
-
-@keyframes mem-drop-3 {
-  0%,
-  59% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  66%,
-  100% {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-}
-
-/* The fill climbs toward "over budget" — each peak drops the next oldest
-    message, and the sawtooth recovers as the trimmed tokens free space. */
-@keyframes mem-budget {
-  0% {
-    transform: scaleX(0.14);
-  }
-
-  14% {
-    transform: scaleX(0.95);
-  }
-
-  24% {
-    transform: scaleX(0.58);
-  }
-
-  36% {
-    transform: scaleX(0.95);
-  }
-
-  46% {
-    transform: scaleX(0.62);
-  }
-
-  58% {
-    transform: scaleX(0.95);
-  }
-
-  68% {
-    transform: scaleX(0.68);
-  }
-
-  88%,
-  100% {
-    transform: scaleX(0.84);
-  }
-}
-
-/* The covered messages ghost: the eye-off mark fades in as the bar dims —
-    the message stays readable, just visibly summarized. */
-@keyframes mem-ghost-bar {
-  0%,
-  10% {
-    opacity: 1;
-  }
-
-  16%,
-  100% {
-    opacity: 0.45;
-  }
-}
-
-@keyframes mem-ghost-mark {
-  0%,
-  10% {
-    opacity: 0;
-  }
-
-  16%,
+  85%,
   100% {
     opacity: 1;
+    transform: none;
   }
 }
 
-/* Level-0 snippets surface one per chunk, rising straight out of the
-    ghosted messages below. The first chip also carries the merge away —
-    it holds, then lifts toward layer 1 and dissolves as the promotion
-    lands there. */
-@keyframes mem-l0-a {
-  0%,
-  16% {
-    opacity: 0;
-    transform: translateY(10px) scale(0.92);
-  }
-
-  22%,
-  40% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-
-  50%,
-  100% {
-    opacity: 0;
-    transform: translateY(-12px) scale(0.95);
-  }
-}
-
-@keyframes mem-l0-b {
-  0%,
-  22% {
-    opacity: 0;
-    transform: translateY(10px) scale(0.92);
-  }
-
-  28%,
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes mem-l0-c {
-  0%,
-  28% {
-    opacity: 0;
-    transform: translateY(10px) scale(0.92);
-  }
-
-  34%,
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-/* The promotion lands: the layer-1 chip pops in with a brief merge pulse
-    (the scale overshoot) as the oldest level-0 chip dissolves upward. */
-@keyframes mem-l1-in {
-  0%,
-  46% {
-    opacity: 0;
-    transform: translateY(8px) scale(0.88);
-  }
-
-  52% {
-    opacity: 1;
-    transform: translateY(0) scale(1.08);
-  }
-
-  58%,
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-/* The annotation joins once the ghosting has played. */
-@keyframes mem-note-in {
-  0%,
-  38% {
-    opacity: 0;
-  }
-
-  46%,
-  100% {
-    opacity: 1;
-  }
-}
-
-/* Chronicle demo: story time locks in first, the head recap settles, timeline
-   nodes stamp one after another, then retrieved memory chips surface into the
-   dynamic tail while the live messages stay put. */
-
-@keyframes mem-chronicle-time {
-  0%,
-  4% {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-
-  10%,
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes mem-chronicle-badge {
-  0%,
-  12% {
-    opacity: 0;
-    transform: scale(0.9);
-  }
-
-  18%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes mem-chronicle-head {
-  0%,
-  10% {
-    opacity: 0;
-    transform: translateX(-8px);
-  }
-
-  18%,
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes mem-chronicle-node-a {
-  0%,
-  18% {
-    opacity: 0;
-    transform: translateX(-6px);
-  }
-
-  26%,
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes mem-chronicle-node-b {
-  0%,
-  26% {
-    opacity: 0;
-    transform: translateX(-6px);
-  }
-
-  34%,
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes mem-chronicle-node-c {
-  0%,
-  34% {
-    opacity: 0;
-    transform: translateX(-6px);
-  }
-
-  42% {
-    opacity: 1;
-    transform: translateX(0) scale(1.04);
-  }
-
-  46%,
-  100% {
-    opacity: 1;
-    transform: translateX(0) scale(1);
-  }
-}
-
-@keyframes mem-chronicle-chip-a {
+@keyframes memory-trim {
   0%,
   48% {
-    opacity: 0;
-    transform: translateY(7px) scale(0.94);
-  }
-
-  56%,
-  100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
-}
-
-@keyframes mem-chronicle-chip-b {
-  0%,
-  55% {
+  58% {
     opacity: 0;
-    transform: translateY(7px) scale(0.94);
+    transform: translateY(-12px);
   }
-
-  63%,
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes mem-chronicle-chip-c {
-  0%,
   62% {
     opacity: 0;
-    transform: translateY(7px) scale(0.94);
+    transform: none;
   }
-
   70%,
   100% {
+    opacity: 0.38;
+  }
+}
+
+@keyframes memory-space {
+  0%,
+  82% {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .memory-demo-head .btn {
+    display: none;
+  }
+}
+
+@keyframes memory-label {
+  0%,
+  44%,
+  94%,
+  100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+  }
+  51%,
+  74% {
+    opacity: 0;
+  }
+}
+
+@keyframes memory-fold {
+  0%,
+  48% {
+    transform: none;
+    opacity: 1;
+  }
+  66% {
+    transform: translateX(var(--fold));
+    opacity: 0;
+  }
+  74% {
+    transform: none;
+    opacity: 0;
+  }
+  94%,
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes memory-recall {
+  0%,
+  48%,
+  75%,
+  100% {
+    transform: none;
+  }
+  59% {
+    transform: translateY(-7px) rotate(-5deg);
+  }
+  68% {
+    transform: translateY(1px) rotate(2deg);
   }
 }

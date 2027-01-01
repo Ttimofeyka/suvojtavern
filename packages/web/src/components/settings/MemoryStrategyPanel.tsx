@@ -9,7 +9,7 @@ import type { Profile } from "../../lib/api-profiles";
 import { listProfiles } from "../../lib/api-profiles";
 import { cx } from "../../lib/cx";
 import { riseVariants, useAppMotion } from "../../lib/motion";
-import { EyeOff, RotateCcw } from "../ui/icons";
+import { RotateCcw } from "../ui/icons";
 import { Presence } from "../ui/presence";
 import "../../styles/memory.css";
 import "../../styles/settings.css";
@@ -19,6 +19,7 @@ import {
   type ChronicleConfig,
   normalizeChronicleConfig,
 } from "../../features/chronicle/config";
+import MemoryDemo from "./MemoryDemo";
 import { SettingsError, SettingsLoading, SettingsSaved } from "./SettingsStates";
 import { StepperRow } from "./Stepper";
 
@@ -178,153 +179,6 @@ function readBool(
 ): boolean {
   const value = record?.[key];
   return typeof value === "boolean" ? value : fallback;
-}
-
-/** Self-playing demo: oldest messages drop out as the budget fills up. */
-function TrimDemo() {
-  return (
-    <div className="memory-demo">
-      <div className="memory-demo-stage memory-trim" aria-hidden="true">
-        <span className="demo-msg demo-old" style={{ width: "84%" }} />
-        <span className="demo-msg demo-old" style={{ width: "66%" }} />
-        <span className="demo-msg demo-old" style={{ width: "76%" }} />
-        <span className="demo-msg demo-kept" style={{ width: "58%" }} />
-        <span className="demo-msg demo-kept" style={{ width: "72%" }} />
-        <div className="demo-budget">
-          <span className="demo-budget-label">context budget</span>
-          <span className="demo-budget-track">
-            <span className="demo-budget-fill" />
-          </span>
-        </div>
-      </div>
-      <p className="caption muted">
-        How it works — when the history outgrows the context budget, the oldest messages are dropped
-        until it fits again; the newest ones are always kept.
-      </p>
-    </div>
-  );
-}
-
-/**
- * Self-playing demo: the layered-summaries pipeline, end to end. The loop
- * replays one turn of the mechanic — older messages get ghosted (the
- * eye-off mark fades in as they dim), collapse into level-0 snippet chips
- * wrapped in the injection template, and once a layer fills up its oldest
- * snippets merge into a higher-layer chip while the newest messages stay
- * verbatim below. Decorative: aria-hidden, pure CSS keyframes.
- */
-function SummariesDemo() {
-  return (
-    <div className="memory-demo">
-      <div className="memory-demo-stage memory-layered" aria-hidden="true">
-        {/* Layer 1: the roll-up chip the level-0 snippets promote into. */}
-        <div className="demo-layer">
-          <span className="demo-layer-label">layer 1</span>
-          <span className="demo-chip demo-chip-l1">[HISTORICAL RECAP, OLDER EVENTS ONLY. …]</span>
-        </div>
-        {/* Layer 0: one wrapped snippet per summarized chunk of messages. */}
-        <div className="demo-layer">
-          <span className="demo-layer-label">layer 0</span>
-          <div className="demo-chips">
-            <span className="demo-chip demo-chip-l0">[HISTORICAL RECAP, OLDER EVENTS ONLY. …]</span>
-            <span className="demo-chip demo-chip-l0">[HISTORICAL RECAP, OLDER EVENTS ONLY. …]</span>
-            <span className="demo-chip demo-chip-l0">[HISTORICAL RECAP, OLDER EVENTS ONLY. …]</span>
-          </div>
-        </div>
-        {/* The ghosted messages: they collapse into the chips above but stay
-            on screen, dimmed and marked — readable in the chat, just not
-            sent to the AI anymore. */}
-        <div className="demo-old-block">
-          <span className="demo-ghost">
-            <EyeOff size={11} className="demo-ghost-icon" />
-            <span className="demo-ghost-bar" style={{ width: "76%" }} />
-          </span>
-          <span className="demo-ghost">
-            <EyeOff size={11} className="demo-ghost-icon" />
-            <span className="demo-ghost-bar" style={{ width: "58%" }} />
-          </span>
-          <span className="demo-ghost">
-            <EyeOff size={11} className="demo-ghost-icon" />
-            <span className="demo-ghost-bar" style={{ width: "68%" }} />
-          </span>
-        </div>
-        <span className="demo-note">readable in chat — hidden from the AI</span>
-        <span className="demo-divider" />
-        <div className="demo-live">
-          <span className="demo-msg demo-kept" style={{ width: "56%" }} />
-          <span className="demo-msg demo-kept" style={{ width: "68%" }} />
-          <span className="demo-tag">verbatim</span>
-        </div>
-      </div>
-      <p className="caption muted">
-        How it works — the newest messages always stay verbatim, while older ones are compressed
-        chunk by chunk into snippets wrapped in the injection template; as a layer fills up, its
-        oldest snippets merge into a higher-layer summary of summaries. Covered messages stay
-        readable in the chat but are hidden from the AI — enable "Mark summarized messages" below to
-        see which ones.
-      </p>
-    </div>
-  );
-}
-
-/**
- * Self-playing demo: the Chronicle pipeline — a stable head recap, a
- * story-time timeline (events stamped by day/gap), and a dynamic tail that
- * retrieves old events/dossiers with relative ages while the newest messages
- * stay verbatim below. Decorative: aria-hidden, pure CSS keyframes
- * (transform/opacity only; reduced-motion shows the final state).
- */
-function ChronicleDemo() {
-  return (
-    <div className="memory-demo">
-      <div className="memory-demo-stage memory-chronicle" aria-hidden="true">
-        <div className="demo-chronicle-head">
-          <span className="demo-chronicle-time">CURRENT STORY TIME: Day 12, evening</span>
-          <span className="demo-chronicle-badge">exact</span>
-        </div>
-        <div className="demo-chronicle-row">
-          <span className="demo-chronicle-label">head recap</span>
-          <span className="demo-chronicle-card is-head">
-            [Day 7, morning] Mira steals the silver key…
-          </span>
-        </div>
-        <div className="demo-chronicle-timeline">
-          <span className="demo-chronicle-node demo-node-a">
-            <span className="demo-chronicle-dot" />
-            Day 7 · key stolen
-          </span>
-          <span className="demo-chronicle-node demo-node-b">
-            <span className="demo-chronicle-dot" />
-            Day 10 · promise made
-          </span>
-          <span className="demo-chronicle-node demo-node-c">
-            <span className="demo-chronicle-dot" />
-            Day 12 · current scene
-          </span>
-        </div>
-        <span className="demo-divider" />
-        <div className="demo-chronicle-tail">
-          <span className="demo-chronicle-label">retrieved tail</span>
-          <div className="demo-chronicle-chips">
-            <span className="demo-chronicle-chip demo-chip-a">event · ~5 days ago</span>
-            <span className="demo-chronicle-chip demo-chip-b">dossier · Mira</span>
-            <span className="demo-chronicle-chip demo-chip-c">raw fallback</span>
-          </div>
-        </div>
-        <div className="demo-live">
-          <span className="demo-msg demo-kept" style={{ width: "58%" }} />
-          <span className="demo-msg demo-kept" style={{ width: "70%" }} />
-          <span className="demo-tag">verbatim</span>
-        </div>
-      </div>
-      <p className="caption muted">
-        How it works — the tracker (or a soft clock) stamps story time; background extraction stores
-        recaps, atomic events, and dossiers. Recent recaps stay in a stable head block, while old
-        events and dossiers are retrieved into a dynamic tail with relative ages — and old
-        time-of-day details never leak into the current scene.
-      </p>
-    </div>
-  );
 }
 
 /** Chooses how long chats stay within the model's context window. */
@@ -640,7 +494,7 @@ export default function MemoryStrategyPanel() {
                 animate="visible"
                 exit="exit"
               >
-                <TrimDemo />
+                <MemoryDemo strategy="trim" />
                 <section className="set-card">
                   <header className="set-card-head">
                     <div className="set-card-heading">
@@ -679,7 +533,7 @@ export default function MemoryStrategyPanel() {
                 animate="visible"
                 exit="exit"
               >
-                <SummariesDemo />
+                <MemoryDemo strategy="summaries" />
                 <section className="set-card">
                   <header className="set-card-head">
                     <div className="set-card-heading">
@@ -901,7 +755,7 @@ export default function MemoryStrategyPanel() {
                 animate="visible"
                 exit="exit"
               >
-                <ChronicleDemo />
+                <MemoryDemo strategy="chronicle" />
                 <ChronicleSettings
                   config={chronicle}
                   profiles={profiles}
