@@ -35,6 +35,8 @@ export interface ChatTrackerResponse {
   invisible: boolean;
   mechanism: string;
   snapshot: TrackerSnapshotDto | null;
+  /** Previous selected full snapshot, beside the current snapshot. */
+  previous_data?: Record<string, unknown> | null;
   render: { html: string; css: string } | null;
 }
 
@@ -46,6 +48,8 @@ export interface ChatTrackerResponse {
  *  turned off. */
 export interface MessageTrackerResponse {
   snapshot: TrackerSnapshotDto | null;
+  /** Previous selected full snapshot, beside the current snapshot. */
+  previous_data?: Record<string, unknown> | null;
   render: { html: string; css: string } | null;
 }
 
@@ -59,9 +63,23 @@ export function getMessageTracker(messageId: string): Promise<MessageTrackerResp
   return api(`/api/messages/${encodeURIComponent(messageId)}/tracker`);
 }
 
-/** Runs one manual tracker generation; the response carries the fresh snapshot. */
-export function generateChatTracker(chatId: string): Promise<ChatTrackerResponse> {
-  return api(`/api/chats/${encodeURIComponent(chatId)}/tracker/generate`, { method: "POST" });
+/** Leave the target to the server: the displayed snapshot can precede the
+ * latest active swipe. Ordinary generation keeps its original bodyless POST. */
+export function generateChatTracker(
+  chatId: string,
+  mode: "normal" | "chronicle" = "normal",
+  options: { forceFull?: boolean } = {},
+): Promise<ChatTrackerResponse> {
+  const body =
+    mode === "chronicle"
+      ? { rebuild_from_chronicle: true }
+      : options.forceFull
+        ? { force_full: true }
+        : undefined;
+  return api(`/api/chats/${encodeURIComponent(chatId)}/tracker/generate`, {
+    method: "POST",
+    body: body ? JSON.stringify(body) : undefined,
+  });
 }
 
 /** Flips this chat's own tracker switch (the global master is a Settings

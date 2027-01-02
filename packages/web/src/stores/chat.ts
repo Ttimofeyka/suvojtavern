@@ -38,7 +38,7 @@ import { rememberPersonaId } from "../lib/persona-preference";
 import { streamGenerate } from "../lib/sse";
 import { clearTrackerPresence, withTrackerPresence } from "../lib/tracker-presence";
 import { chatHistoryAtom } from "./chat-history";
-import { notifyError } from "./notifications";
+import { notifyError, notifySuccess } from "./notifications";
 import { appStore } from "./store";
 import { pushStreamText, resetStreamText, revealCompletion, setStreamText } from "./stream-reveal";
 
@@ -134,6 +134,8 @@ export const chatTrackerAtom = atom<ChatTrackerResponse | null>(null);
 // True while a tracker snapshot is being generated — the SSE "tracking"
 // stage of a running reply, or the panel's manual Generate action.
 export const chatTrackerGeneratingAtom = atom(false);
+// Keep the mode through an error so Retry repeats the confirmed operation.
+export const chatTrackerRebuildAtom = atom(false);
 // True while a summary is being generated — the SSE "summarizing" stage of a
 // running reply, or the Summaries panel's manual "Summarize now".
 export const chatSummarizingAtom = atom(false);
@@ -289,6 +291,10 @@ function handleGenerateEvent(ev: GenerateEvent): void {
     if (ev.stage === "prompt") {
       appStore.set(budgetAtom, { tokenCount: ev.tokenCount, ...ev.budget });
     } else if (ev.stage === "tracking") {
+      if (appStore.get(streamingChatIdAtom) === appStore.get(chatIdAtom)) {
+        appStore.set(chatTrackerRebuildAtom, false);
+        appStore.set(chatTrackerErrorAtom, null);
+      }
       appStore.set(chatTrackerGeneratingAtom, true);
     }
   } else if (ev.type === "tracker") {
@@ -305,6 +311,7 @@ function handleGenerateEvent(ev: GenerateEvent): void {
           invisible: current?.invisible ?? false,
           mechanism: current?.mechanism ?? "suvoj-tracker",
           snapshot: ev.snapshot,
+          previous_data: ev.previous_data,
           render: ev.render,
         }));
         // The stream attached the snapshot to a specific row; flag it so that
@@ -700,6 +707,7 @@ export const openChat = (id: string, summary?: ChatSummaryInfo) =>
     // its snapshot, notice, and error state, and a stale generating flag
     // from the previous chat's run must not spin the new one's button.
     appStore.set(chatTrackerAtom, null);
+    appStore.set(chatTrackerRebuildAtom, false);
     appStore.set(chatTrackerNoticeAtom, null);
     appStore.set(chatTrackerErrorAtom, null);
     appStore.set(chatTrackerGeneratingAtom, false);
@@ -1121,18 +1129,26 @@ export function setSummarizing(value: boolean): void {
  *  surface, not the shared banner — a tracker hiccup must not steal
  *  attention from the chat. Concurrent runs (manual or the SSE stage) are
  *  no-ops while one is in flight. */
-export const generateTracker = (): Promise<void> => {
+export const generateTracker = (
+  mode: "normal" | "chronicle" = "normal",
+  options: { forceFull?: boolean } = {},
+): Promise<void> => {
   const id = appStore.get(chatIdAtom);
-  if (id === null || appStore.get(chatTrackerGeneratingAtom)) {
+  if (id === null || appStore.get(chatTrackerGeneratingAtom) || appStore.get(chatSendPendingAtom)) {
     return Promise.resolve();
   }
+  appStore.set(chatTrackerRebuildAtom, mode === "chronicle");
   appStore.set(chatTrackerGeneratingAtom, true);
   appStore.set(chatTrackerErrorAtom, null);
   appStore.set(chatTrackerNoticeAtom, null);
-  return generateChatTracker(id)
+  return generateChatTracker(id, mode, options)
     .then((response) => {
       if (appStore.get(chatIdAtom) === id) {
         appStore.set(chatTrackerAtom, response);
+        if (mode === "chronicle") {
+          appStore.set(chatTrackerRebuildAtom, false);
+          notifySuccess("Tracker rebuilt from Chronicle.");
+        }
         // The fresh snapshot names the row it landed on; flag it so the hover
         // action appears without waiting for a transcript reload.
         const messageId = response.snapshot?.message_id;
@@ -1150,7 +1166,7 @@ export const generateTracker = (): Promise<void> => {
       }
     })
     .finally(() => {
-      appStore.set(chatTrackerGeneratingAtom, false);
+      if (appStore.get(chatIdAtom) === id) appStore.set(chatTrackerGeneratingAtom, false);
     });
 };
 
@@ -1165,6 +1181,7 @@ export const setChatTrackerEnabled = (enabled: boolean): Promise<void> => {
     return Promise.resolve();
   }
   appStore.set(chatTrackerErrorAtom, null);
+  appStore.set(chatTrackerRebuildAtom, false);
   appStore.set(chatTrackerAtom, (current) =>
     current === null ? current : { ...current, chat_enabled: enabled },
   );
@@ -1194,6 +1211,8 @@ export const clearAllTrackers = (): Promise<void> => {
   if (id === null) {
     return Promise.resolve();
   }
+  appStore.set(chatTrackerErrorAtom, null);
+  appStore.set(chatTrackerRebuildAtom, false);
   return deleteChatTracker(id)
     .then(() => {
       if (appStore.get(chatIdAtom) === id) {
@@ -1231,6 +1250,8 @@ export const deleteMessageTracker = (messageId: string): Promise<void> => {
   if (id === null) {
     return Promise.resolve();
   }
+  appStore.set(chatTrackerErrorAtom, null);
+  appStore.set(chatTrackerRebuildAtom, false);
   deletingMessageTracker = true;
   return deleteMessageTrackerApi(messageId)
     .then(async () => {

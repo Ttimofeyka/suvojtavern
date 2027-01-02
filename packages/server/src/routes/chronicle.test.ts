@@ -7,13 +7,13 @@ import { createRepositories, migrations, openDatabase, runMigrations } from "@su
 import { createApp } from "../app";
 import { waitForChronicleBackground } from "../chronicle/background";
 
-const sse = (text: string): Response =>
+const sse = (text: string, finishReason?: string): Response =>
   new Response(
     new ReadableStream({
       start(c) {
         c.enqueue(
           new TextEncoder().encode(
-            `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`,
+            `data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: finishReason }] })}\n\n`,
           ),
         );
         c.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
@@ -51,6 +51,7 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
 
 async function setup(opts?: {
   extraction?: string;
+  finishReason?: string;
   /** Parks the Chronicle extraction call until resolved. */
   extractionGate?: Promise<void>;
   /** Fires once the Chronicle extraction request has actually started. */
@@ -95,7 +96,7 @@ async function setup(opts?: {
           if (opts?.extractionGate) {
             await opts.extractionGate;
           }
-          return sse(opts?.extraction ?? extractionJson);
+          return sse(opts?.extraction ?? extractionJson, opts?.finishReason);
         }
       }
       return sse("Generated reply.");
@@ -236,6 +237,38 @@ describe("Chronicle routes", () => {
     expect((raw?.chronicle as Record<string, unknown> | undefined)?.extraction_window_size).toBe(
       12,
     );
+  });
+
+  it("reports empty model output and the finish reason in rebuild progress", async () => {
+    const { app, repos, chatId, bodies } = await setup({ extraction: "", finishReason: "length" });
+    repos.settings.set("memory_strategy", "chronicle");
+    repos.settings.set("memory_config", {
+      chronicle: {
+        extraction_window_size: 5,
+        retry_attempts: 0,
+        extraction_max_tokens: 12128,
+        extraction_reasoning_tokens: 4096,
+      },
+    });
+    const url = `/api/chats/${chatId}/chronicle`;
+    await app.request(`${url}/rebuild`, jsonInit("POST", { action: "start" }));
+    for (
+      let i = 0;
+      i < 100 && repos.chronicle.getState(chatId)?.rebuild_status === "running";
+      i++
+    ) {
+      await Bun.sleep(5);
+    }
+    const res = await app.request(`${url}/status`);
+    const status = (await res.json()) as { status: string; progress: { last_error: string } };
+    expect(status.status).toBe("failed");
+    expect(repos.chronicle.listFailures(chatId)[0]?.error).toBe(status.progress.last_error);
+    expect(status.progress.last_error).toContain("empty answer");
+    expect(status.progress.last_error).toContain("finish_reason: length");
+    expect(bodies[0]?.max_tokens).toBe(16224);
+    expect(status.progress.last_error).toContain("16224 tokens");
+    expect(status.progress.last_error).not.toContain("tracker");
+    expect(status.progress.last_error).toContain("did not report completion token usage");
   });
 
   it("rebuilds, lists, edits, regenerates, deletes events and clears chat data", async () => {

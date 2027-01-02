@@ -154,6 +154,8 @@ export const chronicleConfigSchema = z.object({
   head_template: z.string().default(DEFAULT_CHRONICLE_HEAD_TEMPLATE),
   /** Extraction response token cap. */
   extraction_max_tokens: z.number().int().min(128).max(32768).default(2048),
+  /** Optional headroom for providers that bill thinking against the same output cap. */
+  extraction_reasoning_tokens: z.number().int().min(0).max(32768).default(0),
 });
 export type ChronicleConfig = z.infer<typeof chronicleConfigSchema>;
 

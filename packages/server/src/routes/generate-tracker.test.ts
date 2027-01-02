@@ -206,6 +206,58 @@ describe("POST /api/chats/:id/generate (tracker auto modes)", () => {
     expect(repos.trackers.listByChat(chatId)).toEqual([]);
   });
 
+  it("after_user_message: keeps a Chronicle rebuild on a pending user turn", async () => {
+    const { app, repos, bodies, chatId } = await setup({
+      trackerConfig: { auto_mode: "after_user_message" },
+      respond: (call) =>
+        call === 1 ? trackerReply({ location: "restored-scene" }) : generationReply(),
+    });
+    repos.settings.set("memory_strategy", "chronicle");
+    const [opening, turn] = repos.messages.listActive(chatId);
+    if (!opening || !turn) throw new Error("Expected greeting and user turn");
+    repos.chronicle.createRecap(chatId, {
+      seq_from: opening.seq,
+      seq_to: turn.seq,
+      recap: "The melting stopped.",
+    });
+    const rebuild = await app.request(
+      `/api/chats/${chatId}/tracker/generate`,
+      jsonInit("POST", { rebuild_from_chronicle: true }),
+    );
+    expect(rebuild.status).toBe(200);
+    const { events } = await generate(app, chatId);
+    expect(stagesOf(events)).toEqual(["preparing", "prompt"]);
+    expect(bodies).toHaveLength(2);
+    expect(JSON.stringify(bodies[1])).toContain("restored-scene");
+    expect(repos.trackers.getForMessage(opening.id)).toBeNull();
+    expect(repos.trackers.getForMessage(turn.id)?.data.location).toBe("restored-scene");
+  });
+
+  it("after_user_message: excludes Chronicle events covering the just-sent turn", async () => {
+    const { app, repos, bodies, chatId } = await setup({
+      trackerConfig: { auto_mode: "after_user_message" },
+      respond: (call) => (call === 1 ? trackerReply({ location: "garden" }) : generationReply()),
+    });
+    repos.settings.set("memory_strategy", "chronicle");
+    const [opening, turn] = repos.messages.listActive(chatId);
+    if (!opening || !turn) throw new Error("Expected greeting and user turn");
+    for (const message of [opening, turn]) {
+      repos.chronicle.createEvent(chatId, {
+        seq_from: opening.seq,
+        seq_to: message.seq,
+        summary: `Aria witnessed event ${message.id}`,
+        importance: 10,
+        characters: ["Aria"],
+        content_hash: message.id,
+      });
+    }
+    await generate(app, chatId);
+    const messages = bodies[0]?.messages as { content: string }[];
+    const history = messages.find((m) => m.content.startsWith("Historical memory"));
+    expect(history?.content).toContain(`Aria witnessed event ${opening.id}`);
+    expect(history?.content).not.toContain(turn.id);
+  });
+
   it("after_user_message: tracks the previous reply when the user advances, scoping out the new turn", async () => {
     const opening = { time: "10:00:00; 01/01/2026 (Thursday)", location: "opening-scene" };
     const next = { time: "11:00:00; 01/01/2026 (Thursday)", location: "next-scene" };

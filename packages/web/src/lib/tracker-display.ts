@@ -54,3 +54,50 @@ export function capitalizeSnapshot(data: Record<string, unknown>): Record<string
   }
   return out;
 }
+
+/** Readable, compact representation for a change value. */
+export function formatSnapshotValue(value: unknown): string {
+  if (value === undefined) return "—";
+  if (value === null) return "null";
+  if (typeof value === "string") return value === "" ? "(empty)" : value;
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function flatten(value: unknown, path: string, out: Map<string, unknown>): void {
+  if (isRecord(value)) {
+    const entries = Object.entries(value);
+    if (entries.length === 0) out.set(path, value);
+    for (const [key, child] of entries) flatten(child, path ? `${path}.${key}` : key, out);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const [index, child] of value.entries()) {
+      const name = isRecord(child) && typeof child.name === "string" ? child.name : String(index);
+      flatten(child, `${path}[${name}]`, out);
+    }
+    if (value.length === 0) out.set(path, value);
+    return;
+  }
+  out.set(path, value);
+}
+
+/** Returns leaf-level changes, including nested and named-character edits. */
+export function changedSnapshotFields(
+  current: Record<string, unknown>,
+  previous: Record<string, unknown> | null | undefined,
+): Array<{ path: string; current: unknown; previous: unknown }> {
+  if (!previous) return [];
+  const now = new Map<string, unknown>();
+  const before = new Map<string, unknown>();
+  flatten(current, "", now);
+  flatten(previous, "", before);
+  return [...new Set([...now.keys(), ...before.keys()])]
+    .filter((path) => JSON.stringify(now.get(path)) !== JSON.stringify(before.get(path)))
+    .sort()
+    .map((path) => ({ path, current: now.get(path), previous: before.get(path) }));
+}

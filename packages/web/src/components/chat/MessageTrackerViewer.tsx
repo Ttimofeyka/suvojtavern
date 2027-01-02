@@ -12,6 +12,7 @@ import { TemplateFrame } from "../shared/TemplateFrame";
 import { TriangleAlert } from "../ui/icons";
 import Modal from "../ui/Modal";
 import { Presence } from "../ui/presence";
+import TrackerChanges from "./TrackerChanges";
 
 interface MessageTrackerViewerProps {
   /** The swipe row whose tracker is shown (the bubble's chosen variant). */
@@ -114,6 +115,7 @@ export default function MessageTrackerViewer({ messageId, onClose }: MessageTrac
             animate="visible"
             exit="exit"
           >
+            <TrackerChanges current={snapshot.data} previous={payload.previous_data} />
             <TemplateFrame
               html={payload.render?.html ?? ""}
               css={payload.render?.css}

@@ -71,6 +71,9 @@ describe("GET /api/settings", () => {
       // settings form can render as-is).
       tracker_config: {
         enabled: false,
+        generation_mode: "full",
+        full_refresh_interval: 20,
+        retry_full: true,
         mechanism: "suvoj-tracker",
         auto_mode: "after_reply",
         profile_id: "",
@@ -78,6 +81,12 @@ describe("GET /api/settings", () => {
         include_last_messages: 6,
         include_last_trackers: 2,
         max_response_tokens: 8192,
+        use_chronicle: true,
+        chronicle_mode: "adaptive",
+        chronicle_cold_tokens: 4096,
+        chronicle_catchup_tokens: 2048,
+        chronicle_normal_tokens: 768,
+        chronicle_gap_threshold: 20,
         invisible: false,
         injection: { include_last: 1, role: "system", format: "plain", header: "Tracker:" },
         schema_presets: {},
@@ -211,11 +220,20 @@ describe("PUT /api/settings", () => {
 describe("PUT /api/settings (tracker_config)", () => {
   it("round-trips a valid config, storing it defaults-filled", async () => {
     const { app, repos } = makeApp();
-    const res = await put(app, JSON.stringify({ tracker_config: { enabled: false } }));
+    const config = {
+      enabled: false,
+      use_chronicle: false,
+      chronicle_mode: "always_extended",
+      chronicle_cold_tokens: 8192,
+      chronicle_catchup_tokens: 3072,
+      chronicle_normal_tokens: 512,
+      chronicle_gap_threshold: 10,
+    };
+    const res = await put(app, JSON.stringify({ tracker_config: config }));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { tracker_config: Record<string, unknown> };
     // Partial input → complete stored config (core's schema fills defaults):
-    expect(body.tracker_config).toMatchObject({ enabled: false });
+    expect(body.tracker_config).toMatchObject(config);
     expect(body.tracker_config.auto_mode).toBe("after_reply");
     expect(body.tracker_config.injection).toEqual({
       include_last: 1,

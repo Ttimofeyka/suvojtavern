@@ -72,6 +72,17 @@ export interface TrackerConfig {
   include_last_trackers: number;
   /** Tracker generation max_tokens override. */
   max_response_tokens: number;
+  use_chronicle: boolean;
+  /** Built-in generation strategy; adaptive/delta require a supported endpoint. */
+  generation_mode: "full" | "adaptive" | "delta";
+  /** Full refresh cadence for adaptive mode; 0 disables periodic refresh. */
+  full_refresh_interval: number;
+  retry_full: boolean;
+  chronicle_mode: "adaptive" | "always_extended";
+  chronicle_cold_tokens: number;
+  chronicle_catchup_tokens: number;
+  chronicle_normal_tokens: number;
+  chronicle_gap_threshold: number;
   /** When true, tracker UI is hidden (snapshots still inject into prompts). */
   invisible: boolean;
   injection: {
@@ -104,7 +115,8 @@ export const DEFAULT_TRACKER_SYSTEM_PROMPT = `You are a Scene Tracker Assistant.
 Key instructions:
 * Copy, do not re-derive. Except for "knows", copy unchanged fields verbatim from the previous tracker. Never re-infer pronouns, voice, or identity from a name, role, or description.
 * Pronouns are facts. Copy them from the previous tracker or the card. If a new character's pronouns are not stated, record them once and keep them for the rest of the chat.
-* Present characters get the block: name, pronouns, outfit, posture, wants, knows, and voice once established. "posture" includes how put-together or disheveled the character appears; there is no separate state-of-dress field.
+* Present characters get the block: name, pronouns, outfit, posture, wants, knows, and voice. "posture" includes how put-together or disheveled the character appears; there is no separate state-of-dress field.
+* "voice" is stable speaking style only: register, rhythm, vocabulary, and lasting verbal tics. Always include it for present characters; write "unknown" only when no speech evidence exists. Never put specific quotes, addressees, relationship labels, or scene events there. Remove such details if an older voice entry contains them, but keep the general style.
 * Off-stage characters get at most five entries, each as name + pronouns + one line of current activity. Do not re-describe their outfit, posture, or agenda. Update the activity line only when the recent narrative establishes it; otherwise copy it verbatim. Do not invent off-screen events that are absent from the transcript and previous tracker.
 * knownCast is a names-only list of up to 20 named characters established in the chat, ordered oldest first. Add new names while there is room; once it holds 20 names, leave it unchanged.
 * Treat the newest tracker as the baseline; use older snapshots only to recover relevant missing details.
@@ -163,10 +175,10 @@ export const DEFAULT_TRACKER_SCHEMA: Record<string, unknown> = {
           voice: {
             type: "string",
             description:
-              "One line of speech style: register, rhythm, vocabulary. Copy verbatim once established.",
+              "One line of stable speech style: register, rhythm, vocabulary. Always include for present characters; use 'unknown' if not established. Never include specific quotes, addressees, relationship labels, or scene events. Strip such details from older entries while keeping the general style.",
           },
         },
-        required: ["name", "pronouns", "outfit", "posture", "wants", "knows"],
+        required: ["name", "pronouns", "outfit", "posture", "wants", "knows", "voice"],
       },
     },
     offstage: {
@@ -708,6 +720,18 @@ export function normalizeTrackerConfig(raw: unknown): TrackerConfig {
     include_last_messages: readInt(record, "include_last_messages", 6, 0),
     include_last_trackers: readInt(record, "include_last_trackers", 2, 0),
     max_response_tokens: readInt(record, "max_response_tokens", 8192, 1),
+    use_chronicle: readBoolean(record, "use_chronicle", true),
+    generation_mode:
+      record.generation_mode === "adaptive" || record.generation_mode === "delta"
+        ? record.generation_mode
+        : "full",
+    full_refresh_interval: readInt(record, "full_refresh_interval", 20, 0),
+    retry_full: readBoolean(record, "retry_full", true),
+    chronicle_mode: record.chronicle_mode === "always_extended" ? "always_extended" : "adaptive",
+    chronicle_cold_tokens: readInt(record, "chronicle_cold_tokens", 4096, 1),
+    chronicle_catchup_tokens: readInt(record, "chronicle_catchup_tokens", 2048, 1),
+    chronicle_normal_tokens: readInt(record, "chronicle_normal_tokens", 768, 1),
+    chronicle_gap_threshold: readInt(record, "chronicle_gap_threshold", 20, 1),
     invisible: readBoolean(record, "invisible", false),
     injection: {
       include_last: readInt(injection, "include_last", 1, 0),

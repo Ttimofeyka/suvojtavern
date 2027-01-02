@@ -172,6 +172,34 @@ export class TrackerRepository {
     return new Set(rows.map((row) => row.message_id));
   }
 
+  /** Reconciliation cadence counts selected positions, not writes or the
+   * configurable prompt window. Avoid loading the entire snapshot history. */
+  countTrackedBefore(chatId: string, seq: number): number {
+    return (
+      stmt<{ total: number }>(
+        this.db,
+        `SELECT count(DISTINCT m.seq) AS total
+      FROM messages m JOIN tracker_snapshots t ON m.id = t.message_id AND m.chat_id = t.chat_id
+      WHERE m.chat_id = ? AND m.active = 1 AND m.seq < ?`,
+      ).get(chatId, seq)?.total ?? 0
+    );
+  }
+
+  /** The newest selected-swipe snapshot of a schema strictly before a position. */
+  getPreviousForMessage(chatId: string, seq: number, schemaKey: string): TrackerSnapshot | null {
+    const row = stmt<TrackerSnapshotRow>(
+      this.db,
+      `SELECT t.* FROM tracker_snapshots t JOIN messages m
+         ON m.id = t.message_id AND m.chat_id = t.chat_id
+       WHERE t.chat_id = ? AND m.active = 1 AND m.seq < ? AND t.schema_key = ?
+         AND t.id = (SELECT t2.id FROM tracker_snapshots t2
+           WHERE t2.message_id = t.message_id AND t2.chat_id = t.chat_id
+           ORDER BY t2.seq DESC, t2.rowid DESC LIMIT 1)
+       ORDER BY m.seq DESC, t.seq DESC LIMIT 1`,
+    ).get(chatId, seq, schemaKey);
+    return row ? parseTrackerSnapshot(row) : null;
+  }
+
   /** The newest snapshot attached to one message row, or null when it has none. */
   getForMessage(messageId: string): TrackerSnapshot | null {
     const row = stmt<TrackerSnapshotRow>(

@@ -197,6 +197,89 @@ Notes on the fiddly ones:
   **reset to default** restores the built-in prompt if your edits go
   sideways.
 
+### Generation strategy
+
+In **Settings → Tracker**, the built-in mechanism offers three strategies:
+
+- **Full** (default) asks for the entire snapshot every time. Existing prompts,
+  plugins and unsupported custom schemas keep their original full-generation path.
+- **Adaptive** (recommended) asks for changes on routine turns, refreshing the
+  whole scene after a long gap (the Chronicle gap threshold, even when memory
+  retrieval is off) and every 20 tracked positions by default. Set **Full
+  refresh interval** to `0` to skip scheduled refreshes. Regenerations and
+  sibling swipes don't advance the count.
+- **Delta** asks for changes whenever possible, without scheduled or gap-based
+  refreshes. This can leave missed developments stale; use **Full refresh** in
+  the drawer to reconcile the scene using prior trackers. **Rebuild from
+  Chronicle** instead reconstructs the scene without those snapshots.
+
+Both incremental modes need at least one previous tracker. They start with a
+full request if the most recent earlier selected snapshot is missing, belongs
+to another preset, or doesn't match the active schema. They can save **output**
+tokens and generation time on small changes, not necessarily input tokens:
+the tracker model still reads previous state. Chat prompt injection is unchanged.
+
+A delta is one JSON object (`{}` means no changes). For example:
+
+```json
+{
+  "update": { "characters": { "Elena": { "posture": "Seated" } } },
+  "remove": { "characters": ["Kai"] },
+  "add": { "offstage": [{ "name": "Kai", "pronouns": "they/them", "doing": "On patrol" }] }
+}
+```
+
+`update` merges objects recursively and replaces scalar values or whole arrays.
+Top-level lists whose items require a string `name` also accept sparse edits
+keyed by exact name. These lists and string lists support `add` and `remove`;
+`remove: { "optionalField": true }` deletes an optional top-level field. Replace
+unkeyed lists like `secrets` as a whole. The server checks each part against
+its own fields and validates the complete result before saving. Unknown keys,
+conflicts, missing targets and invalid values fail the update. **Retry with a
+full snapshot** (on by default) allows one additional full generation on an
+invalid update, not on a connection failure. Failed attempts never replace a
+snapshot. The **Changes** view compares saved snapshots, not raw model output.
+
+Supported presets use declared object properties, required fields, typed
+arrays, strings (including string enums), numbers, integers and booleans.
+Length, item-count and numeric bounds are supported. Advanced schema constructs
+such as references and conditionals fall back to full generation. Deltas are
+never stored or replayed: each swipe still owns a complete snapshot.
+
+### Using Chronicle history
+
+If you turn on tracking midway through a chat, select **Chronicle** as the
+memory strategy and make sure it has processed the earlier messages. The
+built-in tracker reads existing memories; generating a snapshot does not
+extract missing history. It considers character dossiers, events, open
+threads and, for longer gaps and cold starts, window recaps. It treats
+these as historical evidence, not proof of who is still present or which
+conditions still apply. Turn off **Use Chronicle memories** if you don't
+want this history sent to the tracker's connection profile.
+
+In adaptive mode the tracker uses a larger memory allowance when it has no
+previous snapshot to work from (4,096 tokens), a catch-up allowance after
+a gap (2,048 tokens, threshold 20 messages), and a smaller one during
+regular tracking (768 tokens). Always extended uses the cold-start allowance
+every time. These are additional input budgets **per request**, including
+each part of a split schema. The recent message window still applies.
+
+If the tracker has already picked up bad assumptions, use **Rebuild from
+Chronicle** in the tracker drawer. This runs the current schema against
+Chronicle history and recent messages without feeding in earlier snapshots.
+It replaces only the current swipe's snapshot on success. A rebuild excludes
+prior snapshots, the character card's starting description, personality and
+scenario, and undated dossier summaries when dated facts exist. It reconstructs
+the current state from dated Chronicle facts and recent messages alone. If that
+swipe is a pending user turn, `after_user_message` uses it instead of
+backfilling the preceding reply. Normal updates keep the full card for canon
+and worldbuilding, prioritizing recent explicit developments, established
+Chronicle corrections, the latest snapshot, then the card's starting conditions.
+Dated facts carry message numbers; if a dossier won't fit, the tracker tries
+its newest whole facts first. Ordinary generation
+can proceed without Chronicle, but a requested rebuild stops if no memories
+are available so it won't overwrite the snapshot with a history-free guess.
+
 ---
 
 ## Prompt injection

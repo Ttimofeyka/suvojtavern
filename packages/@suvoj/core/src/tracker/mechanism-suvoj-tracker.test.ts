@@ -57,6 +57,67 @@ describe("suvojTrackerMechanism", () => {
     return input;
   }
 
+  it("places literal historical evidence before the live scene in every part", () => {
+    const input = makeInput({
+      chronicleMemory: "{{user}} and Aria married in June.",
+      parts: buildTrackerParts(DEFAULT_TRACKER_SCHEMA, { count: 2, fields: { knownCast: 2 } }),
+    });
+    const requests = suvojTrackerMechanism.buildGenerationRequests?.(input) ?? [];
+    expect(requests).toHaveLength(2);
+    for (const { messages } of requests) {
+      const start = messages.findIndex((message) => message.content === "Hello!");
+      expect(messages[start - 1]?.content).toContain("{{user}} and Aria married in June.");
+      expect(messages[start - 1]?.content).toContain("Prefer newer explicit evidence");
+      expect(messages[0]?.content).toBe(
+        "Character: Seraphina\n\nA catgirl librarian.\n\nPersonality: playful\n\nScenario: the library",
+      );
+      const guidance = messages.find((message) => message.content.startsWith("Resolve changes"));
+      expect(guidance?.content).toContain("1. Recent messages");
+      expect(guidance?.content).toContain("2. Chronicle");
+      expect(guidance?.content).toContain("3. Previous snapshots");
+      expect(guidance?.content).toContain("4. Character card and scenario");
+    }
+  });
+
+  it("rebuilds from Chronicle without card starting conditions or prior snapshots", () => {
+    const input = makeInput({
+      rebuildFromChronicle: true,
+      chronicleMemory: "[#30] XGaster is whole and no longer melting.",
+      knownVoices: { Ink: "Dry, laconic, painterly phrasing" },
+      previousTrackers: [],
+    });
+    const messages = suvojTrackerMechanism.buildGenerationMessages(input);
+    expect(messages[0]?.content).toBe("Character: Seraphina");
+    const prompt = JSON.stringify(messages);
+    expect(prompt).not.toContain("catgirl librarian");
+    expect(prompt).not.toContain("playful");
+    expect(prompt).not.toContain("the library");
+    expect(prompt).not.toContain("Previous tracker snapshot");
+    expect(prompt).toContain("Rebuild the tracker from scratch");
+    expect(prompt).toContain("use only its latest dated fact");
+    expect(prompt).toContain("Known stable speech styles");
+    expect(prompt).toContain("Dry, laconic, painterly phrasing");
+    expect(prompt).toContain("Include");
+    expect(prompt).toContain("for every present character");
+  });
+
+  it("keeps voice to stable speech style and strips addressee details from old entries", () => {
+    const input = makeInput({
+      previousTrackers: [
+        {
+          characters: [
+            { name: "Ink", voice: "Dry, laconic, painterly phrasing; says 'my friend' to XGaster" },
+          ],
+        },
+      ],
+    });
+    const prompt = JSON.stringify(suvojTrackerMechanism.buildGenerationMessages(input));
+    expect(prompt).toContain("Tracker field discipline");
+    expect(prompt).toContain("Always include");
+    expect(prompt).toContain("Never put specific quotes, who they addressed");
+    expect(prompt).toContain("remove only those details while keeping the field");
+  });
+
   it("builds the full generation message array", () => {
     const input = makeInput();
     const messages = suvojTrackerMechanism.buildGenerationMessages(input);
@@ -91,6 +152,8 @@ describe("suvojTrackerMechanism", () => {
         role: "system",
         content: `Previous tracker snapshot (keep consistent and build on it):\n\`\`\`json\n${JSON.stringify(input.previousTrackers[1], null, 2)}\n\`\`\``,
       },
+      { role: "system", content: expect.stringContaining("Never restore a resolved condition") },
+      { role: "system", content: expect.stringContaining("Tracker field discipline") },
       { role: "system", content: expectedJsonPrompt },
     ]);
     // The template tokens are fully substituted.

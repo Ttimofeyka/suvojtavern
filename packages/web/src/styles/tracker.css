@@ -17,6 +17,102 @@
  * cheap color/border transitions on hover/focus.
  */
 
+.tracker-changes {
+  flex: none;
+  max-height: 30vh;
+  overflow: auto;
+  padding: var(--space-3);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface-2));
+  color: var(--fg-muted);
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}
+.tracker-changes summary {
+  cursor: pointer;
+  color: var(--fg);
+  font-weight: var(--fw-body-semibold);
+}
+.tracker-changes ul {
+  margin: var(--space-2) 0 0;
+  padding-left: 1.2rem;
+}
+.tracker-frame:has(:where(.tracker-changes)),
+.tracker-viewer-frame:has(:where(.tracker-changes)) {
+  display: flex;
+  flex-direction: column;
+}
+.tracker-changes + iframe {
+  min-height: 0;
+  flex: 1;
+}
+
+.tracker-strategies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+.tracker-strategy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--hairline);
+  border-radius: var(--radius-lg);
+  color: var(--fg-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  cursor: pointer;
+}
+.tracker-strategy:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.tracker-strategy:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tracker-strategy > span {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: var(--space-2);
+  color: var(--fg);
+  font-weight: var(--fw-body-semibold);
+}
+.tracker-strategy input {
+  margin: 0 0 0 auto;
+  accent-color: var(--accent);
+}
+.tracker-strategy strong {
+  color: color-mix(in srgb, var(--accent) 75%, var(--fg));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--fs-badge);
+}
+.tracker-strategy-note {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  color: var(--fg-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-body);
+}
+.tracker-strategy-note svg {
+  flex: none;
+  color: var(--accent);
+  margin-top: 2px;
+}
+.tracker-strategy-note p {
+  margin: var(--space-1) 0 0;
+}
+.tracker-strategy-note b {
+  color: var(--fg);
+}
+
 /* --- Dimming + fieldset reset ---------------------------------------------------------------------- */
 /*
  * Cards whose controls lock when the tracker is off wrap them in a real

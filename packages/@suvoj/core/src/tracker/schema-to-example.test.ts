@@ -26,7 +26,7 @@ describe("schemaToExample", () => {
           wants: "One goal this scene. Write 'N/A' for {{user}}",
           knows: "Up to five short, actionable fact tags; no recap. Write 'N/A' for {{user}}",
           voice:
-            "One line of speech style: register, rhythm, vocabulary. Copy verbatim once established.",
+            "One line of stable speech style: register, rhythm, vocabulary. Always include for present characters; use 'unknown' if not established. Never include specific quotes, addressees, relationship labels, or scene events. Strip such details from older entries while keeping the general style.",
         },
       ],
       offstage: [

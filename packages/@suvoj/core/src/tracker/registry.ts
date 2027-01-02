@@ -32,6 +32,15 @@ export interface TrackerGenerationInput {
   messages: PromptMessage[];
   /** Previous tracker snapshots, oldest → newest. */
   previousTrackers: TrackerData[];
+  /** Server-selected per attempt. Never infer this from the preference: a cold
+   * start, reconciliation or retry still needs a full reply. */
+  delta?: boolean;
+  /** Optional historical evidence, bounded to the target message and shared by all parts. */
+  chronicleMemory?: string;
+  /** Rebuild from Chronicle: omit card starting conditions and prior snapshots. */
+  rebuildFromChronicle?: boolean;
+  /** Stable speech styles carried over separately during a rebuild. */
+  knownVoices?: Record<string, string>;
   config: TrackerConfig;
   /** The ACTIVE schema preset's schema object. */
   schema: Record<string, unknown>;

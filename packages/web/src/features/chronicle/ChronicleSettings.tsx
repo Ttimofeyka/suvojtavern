@@ -101,11 +101,19 @@ export default function ChronicleSettings(props: ChronicleSettingsProps) {
             />
             <StepperRow
               label="Extraction max tokens"
-              hint="Response token cap for one extraction call."
+              hint="Base output budget per call. Some providers count reasoning against this limit."
               value={config.extraction_max_tokens}
               min={128}
               max={32768}
               onChange={(value) => onChange({ extraction_max_tokens: value })}
+            />
+            <StepperRow
+              label="Reasoning allowance"
+              hint={`Adds to the shared output cap (${config.extraction_max_tokens + config.extraction_reasoning_tokens} tokens total). Not reserved exclusively for reasoning. Higher limits may increase cost or exceed your model’s limit.`}
+              value={config.extraction_reasoning_tokens}
+              min={0}
+              max={32768}
+              onChange={(value) => onChange({ extraction_reasoning_tokens: value })}
             />
             <StepperRow
               label="Head refresh windows"

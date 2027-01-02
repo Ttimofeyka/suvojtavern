@@ -14,6 +14,7 @@ import {
 import { resolveEndpoint } from "../gateway";
 import { resolveTrackerProfile } from "../profiles";
 import type { Repos, RouteDeps } from "../routes-deps";
+import { retrieveTrackerMemory } from "./memory";
 
 /**
  * The tracker generation service (the Suvoj Tracker surface): resolves the
@@ -97,6 +98,7 @@ function renderFor(config: TrackerConfig): { html: string; css: string } {
 /** One generated tracker: the persisted snapshot + its rendering. */
 export interface TrackerGenerateResult {
   snapshot: TrackerSnapshot;
+  previous_data: tracker.TrackerData | null;
   render: { html: string; css: string };
 }
 
@@ -134,7 +136,14 @@ export interface TrackerGenerateResult {
 export async function generateTrackerSnapshot(
   deps: RouteDeps,
   chatId: string,
-  opts?: { signal?: AbortSignal; message_id?: string | null },
+  opts?: {
+    signal?: AbortSignal;
+    message_id?: string | null;
+    presetId?: string;
+    rebuildFromChronicle?: boolean;
+    /** Force a full tracker refresh, bypassing adaptive/delta selection. */
+    force_full?: boolean;
+  },
 ): Promise<TrackerGenerateResult> {
   const config = tracker.getTrackerConfig(deps.repos);
   if (!config.enabled) {
@@ -201,24 +210,94 @@ export async function generateTrackerSnapshot(
   // runs against it.
   const endpoint = await resolveEndpoint(deps.repos, profile);
 
+  const rebuild = opts?.rebuildFromChronicle;
+  const prior = deps.repos.trackers.listForMessagesBefore(
+    chatId,
+    target.seq,
+    config.include_last_trackers,
+  );
+  const previous = rebuild ? [] : prior;
+  // Voice is stable, unlike the mutable fields a rebuild discards. Carry the
+  // latest style per character separately so rebuilding doesn't lose voices.
+  let knownVoices: Record<string, string> | undefined;
+  if (rebuild) {
+    const voices: Record<string, string> = {};
+    for (const snapshot of prior) {
+      const characters = snapshot.data.characters;
+      if (!Array.isArray(characters)) continue;
+      for (const item of characters) {
+        if (typeof item !== "object" || item === null) continue;
+        const { name, voice } = item as { name?: unknown; voice?: unknown };
+        if (typeof name === "string" && typeof voice === "string" && voice.trim()) {
+          voices[name] = voice;
+        }
+      }
+    }
+    if (Object.keys(voices).length > 0) knownVoices = voices;
+  }
+  const latest = previous.at(-1);
+  const previousSeq = latest?.message_id
+    ? (deps.repos.messages.get(latest.message_id)?.seq ?? null)
+    : null;
+  let chronicleMemory: string | undefined;
+  // Only the built-in mechanism knows how to interpret this context. Retrieve
+  // once per generation, not once per part of a split schema.
+  if (config.use_chronicle && mechanism.id === "suvoj-tracker") {
+    // Snapshot seq counts tracker writes, NOT messages. Measure the gap from
+    // the selected message instead, even after repeated regenerations.
+    try {
+      chronicleMemory = await retrieveTrackerMemory(
+        deps,
+        chatId,
+        target.seq,
+        previousSeq,
+        config,
+        opts?.signal,
+        opts?.presetId,
+      );
+    } catch (error) {
+      opts?.signal?.throwIfAborted();
+      if (rebuild) throw error;
+      console.warn("Tracker continuing without Chronicle memory:", error);
+    }
+    opts?.signal?.throwIfAborted();
+  }
+  if (rebuild && !chronicleMemory) {
+    throw new TrackerRequestError(
+      "No Chronicle history available. Enable Chronicle and tracker memory with the built-in tracker, then process this chat’s history before rebuilding.",
+    );
+  }
+
   const preset = config.schema_presets[config.active_schema_key];
   const schema = preset?.schema ?? tracker.DEFAULT_TRACKER_SCHEMA;
+  // Delta is only available to the built-in mechanism. Select the latest
+  // compatible snapshot from the active swipe chain; sibling swipes are never
+  // allowed to become a delta base.
+  const validate =
+    mechanism.id === "suvoj-tracker" &&
+    config.generation_mode !== "full" &&
+    tracker.supportsDelta(schema);
+  const interval = config.full_refresh_interval;
+  const deltaCandidate =
+    validate &&
+    !opts?.force_full &&
+    latest?.schema_key === config.active_schema_key &&
+    previousSeq !== null &&
+    tracker.canUseDelta(schema, latest.data) &&
+    (config.generation_mode === "delta" ||
+      (target.seq - previousSeq < config.chronicle_gap_threshold &&
+        (interval === 0 ||
+          deps.repos.trackers.countTrackedBefore(chatId, target.seq) % interval !== 0)));
   const input: tracker.TrackerGenerationInput = {
     chat: context.chat,
     character: context.character,
     persona: context.persona,
     messages: context.messages,
-    // Only the SELECTED-swipe trackers of positions strictly BEFORE the
-    // target's own: `listForMessagesBefore` filters by position, so the
-    // target's whole sibling group (every swipe sharing its `seq`) is
-    // excluded. A fresh swipe therefore generates "from zero" instead of
-    // absorbing the tracker of the swipe it replaces.
-    previousTrackers:
-      config.include_last_trackers > 0
-        ? deps.repos.trackers
-            .listForMessagesBefore(chatId, target.seq, config.include_last_trackers)
-            .map((snapshot) => snapshot.data)
-        : [],
+    previousTrackers: previous.map((snapshot) => snapshot.data),
+    chronicleMemory,
+    rebuildFromChronicle: rebuild === true,
+    delta: deltaCandidate || undefined,
+    knownVoices,
     config,
     schema,
     // The preset's split resolved into one request per field group (always
@@ -233,47 +312,55 @@ export async function generateTrackerSnapshot(
   const buildRequests = mechanism.buildGenerationRequests;
   const parseResponses = mechanism.parseResponses;
   const multiRequest = buildRequests !== undefined && parseResponses !== undefined;
-  const requests: tracker.TrackerGenerationRequest[] = multiRequest
-    ? buildRequests.call(mechanism, input)
-    : [{ messages: mechanism.buildGenerationMessages(input) }];
-  if (requests.length === 0) {
-    // Contract violation: a mechanism that resolves no request has nothing
-    // to ask the model — fail loudly instead of persisting an empty snapshot.
-    throw new Error("Tracker mechanism produced no generation requests");
-  }
-
-  // Same profile-sampling clone as the summarizer bridge (see
-  // makeSummarizeFn): the profile's samplers minus stream, temperature
-  // pinned to the 0.3 guard, max_tokens overridden by the tracker config.
   const sampling: Record<string, unknown> = { ...profile.sampling, temperature: 0.3 };
   delete sampling.stream;
   sampling.max_tokens = config.max_response_tokens;
 
-  // All parts run in PARALLEL through the same profile/options, so a split
-  // costs no more wall-clock than its slowest request. Promise.all rejects on
-  // the first failure, leaving nothing to persist.
-  const completions = await Promise.all(
-    requests.map((request) =>
-      deps.gateway.chatCompletion(request.messages, sampling, {
-        signal: opts?.signal,
-        model: profile.model || undefined,
-        endpoint,
-      }),
-    ),
-  );
+  const attempt = async (input: tracker.TrackerGenerationInput): Promise<tracker.TrackerData> => {
+    const requests: tracker.TrackerGenerationRequest[] = multiRequest
+      ? buildRequests.call(mechanism, input)
+      : [{ messages: mechanism.buildGenerationMessages(input) }];
+    if (requests.length === 0) {
+      // Contract violation: a mechanism that resolves no request has nothing
+      // to ask the model — fail loudly instead of persisting an empty snapshot.
+      throw new Error("Tracker mechanism produced no generation requests");
+    }
 
-  // Parse only after every reply arrived: a single unparseable part throws
-  // and aborts the whole generation before any repo write (atomic).
-  let data: tracker.TrackerData;
-  if (multiRequest) {
-    data = parseResponses.call(
-      mechanism,
-      completions.map((completion) => completion.content),
-      input,
+    // All parts run in PARALLEL through the same profile/options, so a split
+    // costs no more wall-clock than its slowest request. Promise.all rejects on
+    // the first failure, leaving nothing to persist.
+    const completions = await Promise.all(
+      requests.map((request) =>
+        deps.gateway.chatCompletion(request.messages, sampling, {
+          signal: opts?.signal,
+          model: profile.model || undefined,
+          endpoint,
+        }),
+      ),
     );
-  } else {
-    data = mechanism.parseResponse(completions[0]?.content ?? "", input);
-  }
+
+    // Parse only after every reply arrived. Delta parse failures may be retried
+    // exactly once as a full response; no failed result is ever persisted.
+    opts?.signal?.throwIfAborted();
+    try {
+      const parsed = multiRequest
+        ? parseResponses.call(
+            mechanism,
+            completions.map((completion) => completion.content),
+            input,
+          )
+        : mechanism.parseResponse(completions[0]?.content ?? "", input);
+      const data = tracker.sanitizeTrackerVoices(parsed);
+      if (validate && !tracker.canUseDelta(schema, data)) {
+        throw new Error("Tracker response does not match the active snapshot schema");
+      }
+      return data;
+    } catch (error) {
+      if (!input.delta || !config.retry_full) throw error;
+      return attempt({ ...input, delta: false });
+    }
+  };
+  const data = await attempt(input);
 
   const snapshot = deps.repos.trackers.create(chatId, {
     message_id: target.id,
@@ -281,7 +368,13 @@ export async function generateTrackerSnapshot(
     schema_key: config.active_schema_key,
   });
   deps.repos.trackers.prune(chatId);
-  return { snapshot, render: renderFor(config) };
+  return {
+    snapshot,
+    previous_data:
+      deps.repos.trackers.getPreviousForMessage(chatId, target.seq, snapshot.schema_key)?.data ??
+      null,
+    render: renderFor(config),
+  };
 }
 
 /** The wire shape of one tracker snapshot (repo row minus chat_id/seq). */
@@ -314,6 +407,7 @@ export interface TrackerSummaryPayload {
   invisible: boolean;
   mechanism: string;
   snapshot: TrackerSnapshotDTO | null;
+  previous_data: Record<string, unknown> | null;
   /** Present whenever the tracker is enabled — even without a snapshot. */
   render: { html: string; css: string } | null;
 }
@@ -340,6 +434,7 @@ export function trackerSummaryPayload(repos: Repos, chatId: string): TrackerSumm
       invisible: config.invisible,
       mechanism: config.mechanism,
       snapshot: null,
+      previous_data: null,
       render: null,
     };
   }
@@ -351,12 +446,22 @@ export function trackerSummaryPayload(repos: Repos, chatId: string): TrackerSumm
   // fed, and a raw-position window would blank the panel on a tracker that is
   // live in the prompt.
   const latest = repos.trackers.listForActiveMessages(chatId, 1).at(-1);
+  const latestMessage = latest?.message_id ? repos.messages.get(latest.message_id) : null;
+  const previous =
+    latest && latestMessage
+      ? repos.trackers.getPreviousForMessage(
+          latestMessage.chat_id,
+          latestMessage.seq,
+          latest.schema_key,
+        )
+      : null;
   return {
     enabled: true,
     chat_enabled: chatEnabled,
     invisible: config.invisible,
     mechanism: config.mechanism,
     snapshot: latest ? trackerSnapshotDTO(latest) : null,
+    previous_data: previous?.data ?? null,
     render: renderFor(config),
   };
 }
@@ -364,6 +469,8 @@ export function trackerSummaryPayload(repos: Repos, chatId: string): TrackerSumm
 /** One message ROW's tracker: its newest snapshot and the active preset's rendering. */
 export interface TrackerForMessagePayload {
   snapshot: TrackerSnapshotDTO | null;
+  /** Latest selected snapshot of the same schema at an earlier position. */
+  previous_data: Record<string, unknown> | null;
   render: { html: string; css: string } | null;
 }
 
@@ -382,10 +489,15 @@ export function trackerSnapshotForMessage(
 ): TrackerForMessagePayload {
   const snapshot = repos.trackers.getForMessage(messageId);
   if (!snapshot) {
-    return { snapshot: null, render: null };
+    return { snapshot: null, previous_data: null, render: null };
   }
+  const message = repos.messages.get(messageId);
+  const previous = message
+    ? repos.trackers.getPreviousForMessage(message.chat_id, message.seq, snapshot.schema_key)
+    : null;
   return {
     snapshot: trackerSnapshotDTO(snapshot),
+    previous_data: previous?.data ?? null,
     render: renderFor(tracker.getTrackerConfig(repos)),
   };
 }

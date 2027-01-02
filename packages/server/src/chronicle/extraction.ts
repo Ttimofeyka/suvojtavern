@@ -270,7 +270,9 @@ function extractionSampling(
   const sampling: Record<string, unknown> = {
     ...(profile?.sampling ?? {}),
     temperature: 0.2,
-    max_tokens: config.extraction_max_tokens,
+    // Chat Completions exposes one combined cap. Even profiles with effort
+    // set to off may use models with mandatory reasoning (off omits the field).
+    max_tokens: config.extraction_max_tokens + config.extraction_reasoning_tokens,
   };
   delete sampling.stream;
   return sampling;
@@ -366,6 +368,10 @@ export async function extractChronicleWindow(
     if (opts?.signal?.aborted) {
       return null;
     }
+    // A later transport failure must not be paired with an earlier attempt's output.
+    lastRaw = null;
+    let finishReason: string | undefined;
+    let usage: Record<string, unknown> | undefined;
     try {
       const completion = await gateway.chatCompletion(
         [
@@ -380,6 +386,15 @@ export async function extractChronicleWindow(
         },
       );
       lastRaw = completion.content;
+      finishReason = completion.finishReason;
+      usage = completion.usage;
+      if (!lastRaw.trim()) {
+        throw new Error(
+          completion.reasoning
+            ? "The extraction model returned reasoning but no JSON answer. Try reducing reasoning effort."
+            : "The extraction model returned an empty answer. Check the Chronicle connection profile and provider logs.",
+        );
+      }
       const result = parseExtractionResult(lastRaw);
       for (const update of result.thread_updates) {
         if (
@@ -396,6 +411,15 @@ export async function extractChronicleWindow(
         return null;
       }
       lastError = extractionErrorMessage(err);
+      if (finishReason) lastError += ` (finish_reason: ${finishReason})`;
+      if (finishReason === "length") {
+        const details = usage?.completion_tokens_details as Record<string, unknown> | undefined;
+        const reported =
+          typeof usage?.completion_tokens === "number"
+            ? `Provider reported ${usage.completion_tokens} completion tokens${typeof details?.reasoning_tokens === "number" ? ` (${details.reasoning_tokens} reasoning)` : ""}.`
+            : "Provider did not report completion token usage.";
+        lastError += ` Output truncated (requested ${sampling.max_tokens} tokens including reasoning; received ${lastRaw?.length ?? 0} answer characters). ${reported} Check the provider's output cap or rebuild with a smaller extraction window.`;
+      }
     }
   }
   if (!parsed) {

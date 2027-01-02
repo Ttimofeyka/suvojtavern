@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { type ExtractionResult, extractionResultSchema } from "../schema/chronicle";
-import { parseTrackerResponse } from "../tracker/parser";
+import { parseJsonObject } from "../tracker/parser";
 
 /**
  * Parses one Chronicle extraction response. The model is asked for strict JSON
@@ -13,7 +13,7 @@ import { parseTrackerResponse } from "../tracker/parser";
  * memory.
  */
 export function parseExtractionResult(raw: string): ExtractionResult {
-  const object = parseTrackerResponse(raw);
+  const object = parseJsonObject(raw);
   return extractionResultSchema.parse(object);
 }
 

@@ -36,6 +36,8 @@ const generateBodySchema = z.object({
   regenerate: z.boolean().optional(),
   /** Extend the last assistant message in place (continue). */
   continue: z.boolean().optional(),
+  /** Force a full tracker refresh for the auto-mode tracker call. */
+  force_full: z.boolean().optional(),
 });
 
 /** Error text for the SSE error event — never a stack trace. A GatewayError
@@ -135,12 +137,15 @@ export function generateRoutes(deps: RouteDeps): Hono {
           const result = await generateTrackerSnapshot(deps, chatId, {
             signal,
             message_id: messageId,
+            presetId: body.value.preset_id,
+            force_full: body.value.force_full,
           });
           await s.write(
             encodeSseEvent({
               type: "tracker",
               ok: true,
               snapshot: trackerSnapshotDTO(result.snapshot),
+              previous_data: result.previous_data,
               render: result.render,
             }),
           );
@@ -216,9 +221,13 @@ export function generateRoutes(deps: RouteDeps): Hono {
           if (trackerOnForChat && trackerConfig.auto_mode === "after_user_message") {
             const active = deps.repos.messages.listActive(chatId);
             const previous = active.at(-2);
+            const tail = active.at(-1);
+            // A manual rebuild on a pending user turn already covers the reply.
+            // Backfilling behind it would exclude that correction by design.
             if (
-              active.at(-1)?.role === "user" &&
+              tail?.role === "user" &&
               previous !== undefined &&
+              deps.repos.trackers.getForMessage(tail.id) === null &&
               deps.repos.trackers.getForMessage(previous.id) === null
             ) {
               await emitTracker(previous.id);

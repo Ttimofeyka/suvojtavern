@@ -50,6 +50,22 @@ const SPLIT_SCHEMA = {
   required: ["time", "place"],
 };
 
+/** Small strict schema used by delta integration tests. */
+const DELTA_SCHEMA = {
+  type: "object",
+  properties: { location: { type: "string" } },
+  required: ["location"],
+};
+
+const deltaTrackerConfig = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  generation_mode: "delta",
+  schema_presets: {
+    delta: { name: "Delta", schema: DELTA_SCHEMA, html: "", css: "" },
+  },
+  active_schema_key: "delta",
+  ...overrides,
+});
+
 /** A tracker config whose active `split` preset assigns `place` to request 2. */
 const splitTrackerConfig = (preset: Record<string, unknown> = {}): Record<string, unknown> => ({
   active_schema_key: "split",
@@ -165,6 +181,242 @@ const flushCascade = async (): Promise<void> => {
   await new Promise<void>((resolve) => queueMicrotask(resolve));
 };
 
+describe("tracker delta integration", () => {
+  it("uses delta only from the latest same-schema selected position", async () => {
+    const { app, bodies, repos, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig(),
+      respond: (_call, init) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return lastMessage(body).includes("TRACKER DELTA")
+          ? sse('```json\n{"update":{"location":"market"}}\n```')
+          : sse('```json\n{"location":"tavern"}\n```');
+      },
+    });
+    expect(
+      (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
+    ).toBe(200);
+    await app.request(
+      `/api/chats/${chatId}/messages`,
+      jsonInit("POST", { role: "user", content: "next" }),
+    );
+    expect(
+      (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
+    ).toBe(200);
+    expect(bodies).toHaveLength(2);
+    expect(lastMessage(bodies[1] ?? {})).toContain("TRACKER DELTA");
+    expect(repos.trackers.listByChat(chatId).at(-1)?.data).toEqual({ location: "market" });
+  });
+
+  it("uses all prior tracked positions for adaptive refresh intervals", async () => {
+    const { app, bodies, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig({
+        generation_mode: "adaptive",
+        full_refresh_interval: 2,
+        include_last_trackers: 1,
+      }),
+      respond: (_call, init) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return lastMessage(body).includes("TRACKER DELTA")
+          ? sse('```json\n{"update":{"location":"market"}}\n```')
+          : sse('```json\n{"location":"tavern"}\n```');
+      },
+    });
+    for (let i = 0; i < 3; i++) {
+      if (i > 0) {
+        await app.request(
+          `/api/chats/${chatId}/messages`,
+          jsonInit("POST", { role: "user", content: `next ${i}` }),
+        );
+      }
+      expect(
+        (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
+      ).toBe(200);
+    }
+    expect(bodies).toHaveLength(3);
+    expect(lastMessage(bodies[1] ?? {})).toContain("TRACKER DELTA");
+    expect(lastMessage(bodies[2] ?? {})).not.toContain("TRACKER DELTA");
+  });
+
+  it("skips delta when the latest prior snapshot has a different schema", async () => {
+    const { app, bodies, repos, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig(),
+      respond: () => sse('```json\n{"location":"tavern"}\n```'),
+    });
+    const [first, previous] = repos.messages.listActive(chatId);
+    if (!first || !previous) throw new Error("expected prior positions");
+    repos.trackers.create(chatId, {
+      message_id: first.id,
+      data: { location: "old" },
+      schema_key: "delta",
+    });
+    repos.trackers.create(chatId, {
+      message_id: previous.id,
+      data: { location: "new" },
+      schema_key: "other",
+    });
+    expect(
+      (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
+    ).toBe(200);
+    expect(lastMessage(bodies[0] ?? {})).not.toContain("TRACKER DELTA");
+  });
+
+  it("retries malformed delta once as full and persists only the valid full result", async () => {
+    const { app, bodies, repos, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig(),
+      respond: (call, init) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (call === 1) return sse('```json\n{"location":"tavern"}\n```');
+        if (lastMessage(body).includes("TRACKER DELTA")) return sse("not a patch");
+        return sse('```json\n{"location":"full retry"}\n```');
+      },
+    });
+    await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" });
+    await app.request(
+      `/api/chats/${chatId}/messages`,
+      jsonInit("POST", { role: "user", content: "next" }),
+    );
+    expect(
+      (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
+    ).toBe(200);
+    expect(bodies).toHaveLength(3);
+    expect(repos.trackers.listByChat(chatId).at(-1)?.data).toEqual({ location: "full retry" });
+  });
+
+  it("leaves the target intact if both a delta and its full retry fail validation", async () => {
+    const { app, bodies, repos, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig(),
+      respond: (call) => sse(call === 1 ? '{"update":{"location":false}}' : "{}"),
+    });
+    for (const message of repos.messages.listActive(chatId)) {
+      repos.trackers.create(chatId, {
+        message_id: message.id,
+        data: { location: message.id },
+        schema_key: "delta",
+      });
+    }
+    const before = repos.trackers.listByChat(chatId);
+    const response = await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" });
+    expect(response.status).toBe(502);
+    expect(bodies).toHaveLength(2);
+    expect(lastMessage(bodies[0] ?? {})).toContain("TRACKER DELTA");
+    expect(lastMessage(bodies[1] ?? {})).not.toContain("TRACKER DELTA");
+    expect(repos.trackers.listByChat(chatId)).toEqual(before);
+  });
+
+  it("refreshes after a large gap even with Chronicle and scheduled refreshes disabled", async () => {
+    const { app, bodies, repos, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig({
+        generation_mode: "adaptive",
+        full_refresh_interval: 0,
+        use_chronicle: false,
+        chronicle_gap_threshold: 2,
+      }),
+      respond: () => sse('{"location":"new"}'),
+    });
+    const first = repos.messages.listActive(chatId)[0];
+    if (!first) throw new Error("expected greeting");
+    repos.trackers.create(chatId, {
+      message_id: first.id,
+      data: { location: "old" },
+      schema_key: "delta",
+    });
+    expect(
+      (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
+    ).toBe(200);
+    expect(bodies).toHaveLength(1);
+    expect(lastMessage(bodies[0] ?? {})).not.toContain("TRACKER DELTA");
+  });
+
+  it("does not retry delta parsing when retry_full is disabled", async () => {
+    const { app, bodies, repos, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig({ retry_full: false }),
+      respond: (call, init) => {
+        if (call === 1) return sse('```json\n{"location":"tavern"}\n```');
+        return lastMessage(JSON.parse(String(init?.body)) as Record<string, unknown>).includes(
+          "TRACKER DELTA",
+        )
+          ? sse("not a patch")
+          : sse('```json\n{"location":"unexpected"}\n```');
+      },
+    });
+    await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" });
+    await app.request(
+      `/api/chats/${chatId}/messages`,
+      jsonInit("POST", { role: "user", content: "next" }),
+    );
+    expect(
+      (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
+    ).toBe(502);
+    expect(bodies).toHaveLength(2);
+    expect(repos.trackers.listByChat(chatId)).toHaveLength(1);
+  });
+
+  it("keeps delta bases isolated from sibling swipes", async () => {
+    const { app, bodies, repos, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig(),
+      respond: () => sse('```json\n{"location":"tavern"}\n```'),
+    });
+    const tail = repos.messages.listActive(chatId).at(-1);
+    if (!tail) throw new Error("expected tail");
+    repos.trackers.create(chatId, {
+      message_id: tail.id,
+      data: { location: "root" },
+      schema_key: "delta",
+    });
+    const sibling = repos.messages.addVariant(chatId, tail.id, "alternate", "user");
+    repos.messages.setActiveVariant(sibling.id);
+    expect(
+      (await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" })).status,
+    ).toBe(200);
+    expect(lastMessage(bodies[0] ?? {})).not.toContain("TRACKER DELTA");
+  });
+
+  it("force_full bypasses delta selection", async () => {
+    const { app, bodies, repos, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig(),
+      respond: () => sse('```json\n{"location":"tavern"}\n```'),
+    });
+    const previous = repos.messages.listActive(chatId).at(-2);
+    if (!previous) throw new Error("expected previous");
+    repos.trackers.create(chatId, {
+      message_id: previous.id,
+      data: { location: "root" },
+      schema_key: "delta",
+    });
+    expect(
+      (
+        await app.request(
+          `/api/chats/${chatId}/tracker/generate`,
+          jsonInit("POST", { force_full: true }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(bodies).toHaveLength(1);
+    expect(lastMessage(bodies[0] ?? {})).not.toContain("TRACKER DELTA");
+  });
+
+  it("returns previous_data from the prior same-schema selected position", async () => {
+    const { app, repos, chatId } = await setup({
+      trackerConfig: deltaTrackerConfig(),
+      respond: (call) =>
+        sse(`\`\`\`json\n${JSON.stringify({ location: call === 1 ? "first" : "second" })}\n\`\`\``),
+    });
+    const first = repos.messages.listActive(chatId).at(-1);
+    await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" });
+    await app.request(
+      `/api/chats/${chatId}/messages`,
+      jsonInit("POST", { role: "user", content: "next" }),
+    );
+    const second = repos.messages.listActive(chatId).at(-1);
+    await app.request(`/api/chats/${chatId}/tracker/generate`, { method: "POST" });
+    const body = (await (await app.request(`/api/messages/${second?.id}/tracker`)).json()) as {
+      previous_data: unknown;
+    };
+    expect(body.previous_data).toEqual({ location: "first" });
+    expect(first).toBeDefined();
+  });
+});
+
 describe("GET /api/chats/:id/tracker", () => {
   it("reports the disabled state with no snapshot and no render", async () => {
     const { app, chatId } = await setup({ trackerConfig: { enabled: false } });
@@ -176,6 +428,7 @@ describe("GET /api/chats/:id/tracker", () => {
       invisible: false,
       mechanism: "suvoj-tracker",
       snapshot: null,
+      previous_data: null,
       render: null,
     });
   });
@@ -223,6 +476,118 @@ describe("GET /api/chats/:id/tracker", () => {
 });
 
 describe("POST /api/chats/:id/tracker/generate", () => {
+  it("recovers historical context and can rebuild without feeding back stale snapshots", async () => {
+    const { app, repos, chatId, bodies } = await setup({
+      trackerConfig: { include_last_messages: 1 },
+    });
+    const path = `/api/chats/${chatId}/tracker/generate`;
+    const chat = repos.chats.get(chatId);
+    if (!chat) throw new Error("Expected seeded chat");
+    repos.characters.update(chat.character_id, {
+      description: "Starts melting with glitches where the legs were.",
+      scenario: "Melting opening scene.",
+    });
+    repos.settings.set("memory_strategy", "chronicle");
+    const active = repos.messages.listActive(chatId);
+    const first = active[0];
+    const tail = active.at(-1);
+    if (!first || !tail) throw new Error("Expected seeded messages");
+    repos.chronicle.createEvent(chatId, {
+      seq_from: first.seq,
+      seq_to: first.seq,
+      summary: "Aria married Martin in June.",
+      characters: ["Aria", "Martin"],
+      importance: 10,
+      content_hash: "marriage",
+    });
+    expect((await app.request(path, { method: "POST" })).status).toBe(200);
+    const messages = bodies[0]?.messages as { content: string }[];
+    const history = messages.find((m) => m.content.startsWith("Historical memory"));
+    expect(history?.content).toContain("Aria married Martin in June.");
+    const earlier = repos.trackers.create(chatId, {
+      message_id: first.id,
+      data: {
+        status: "mistakenly single",
+        characters: [{ name: "Aria", voice: "Dry, clipped phrasing; says 'my friend' to Martin" }],
+      },
+      schema_key: "default",
+    });
+    const res = await app.request(path, jsonInit("POST", { rebuild_from_chronicle: true }));
+    expect(res.status).toBe(200);
+    const prompt = JSON.stringify(bodies[1]);
+    expect(prompt).toContain("Aria married Martin in June.");
+    expect(JSON.stringify(bodies[0])).toContain("Starts melting with glitches");
+    expect(prompt).not.toContain("Starts melting with glitches");
+    expect(prompt).not.toContain("Melting opening scene");
+    expect(prompt).toContain("Rebuild the tracker from scratch");
+    expect(prompt).toContain("Known stable speech styles");
+    expect(prompt).toContain("Dry, clipped phrasing");
+    expect(prompt).toContain("for every present character");
+    expect(prompt).toContain("Message 2");
+    expect(prompt).not.toContain("mistakenly single");
+    expect(prompt).not.toContain("Message 1");
+    expect(repos.trackers.getForMessage(first.id)?.id).toBe(earlier.id);
+    expect(repos.trackers.getForMessage(tail.id)?.data).toEqual(TRACKER_JSON);
+    expect(repos.trackers.listByChat(chatId)).toHaveLength(2);
+  });
+
+  it("strips quoted addressee details from generated voices before persisting", async () => {
+    const { app, repos, chatId } = await setup({
+      respond: () =>
+        sse(
+          `\`\`\`json\n${JSON.stringify({
+            ...TRACKER_JSON,
+            characters: [
+              {
+                name: "XGaster",
+                voice:
+                  "Calm, formal and measured; precise declarative sentences, addressing allies as 'my friend'",
+              },
+            ],
+          })}\n\`\`\``,
+        ),
+    });
+    const res = await app.request(`/api/chats/${chatId}/tracker/generate`, jsonInit("POST", {}));
+    expect(res.status).toBe(200);
+    const snapshot = repos.trackers.getForMessage(
+      repos.messages.listActive(chatId).at(-1)?.id ?? "",
+    );
+    expect((snapshot?.data.characters as { voice: string }[] | undefined)?.[0]?.voice).toBe(
+      "Calm, formal and measured; precise declarative sentences",
+    );
+  });
+
+  it("keeps Chronicle out of the tracker profile when opted out, even on rebuild", async () => {
+    const { app, repos, chatId, bodies } = await setup({ trackerConfig: { use_chronicle: false } });
+    repos.settings.set("memory_strategy", "chronicle");
+    repos.chronicle.createEvent(chatId, {
+      seq_from: 1,
+      seq_to: 1,
+      summary: "Aria knows the vault code.",
+      importance: 10,
+      content_hash: "vault",
+    });
+    const path = `/api/chats/${chatId}/tracker/generate`;
+    expect((await app.request(path, { method: "POST" })).status).toBe(200);
+    const res = await app.request(path, jsonInit("POST", { rebuild_from_chronicle: true }));
+    expect(res.status).toBe(400);
+    expect(bodies).toHaveLength(1);
+    expect(JSON.stringify(bodies)).not.toContain("vault code");
+  });
+
+  it("does not overwrite the current tracker on an invalid or history-free rebuild", async () => {
+    const { app, repos, chatId, bodies } = await setup();
+    const path = `/api/chats/${chatId}/tracker/generate`;
+    expect((await app.request(path, { method: "POST" })).status).toBe(200);
+    const before = repos.trackers.listByChat(chatId);
+    for (const value of [true, "yes"]) {
+      const res = await app.request(path, jsonInit("POST", { rebuild_from_chronicle: value }));
+      expect(res.status).toBe(400);
+    }
+    expect(bodies).toHaveLength(1);
+    expect(repos.trackers.listByChat(chatId)).toEqual(before);
+  });
+
   it("generates and persists one snapshot per tracked position", async () => {
     const { app, repos, bodies, chatId } = await setup();
     for (let i = 0; i < 3; i++) {
@@ -612,7 +977,7 @@ describe("GET /api/messages/:id/tracker", () => {
     for (const id of [untracked.id, "nope"]) {
       const res = await app.request(`/api/messages/${id}/tracker`);
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ snapshot: null, render: null });
+      expect(await res.json()).toEqual({ snapshot: null, previous_data: null, render: null });
     }
   });
 

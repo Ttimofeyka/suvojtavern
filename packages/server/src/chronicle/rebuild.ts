@@ -88,6 +88,26 @@ export class ChronicleRebuildManager {
         progress: updated.rebuild_progress,
       };
     }
+    // Older builds persisted only a generic label. Recover the explanation
+    // on read without rewriting the job or exposing its raw response.
+    const progress = state?.rebuild_progress;
+    if (state?.rebuild_status === "failed" && progress?.last_error === "Extraction failed") {
+      const failure = this.repos.chronicle
+        .listFailures(chatId)
+        .findLast(
+          (row) => row.seq_from === progress.current_from && row.seq_to === progress.current_to,
+        );
+      if (failure) {
+        const reason =
+          failure.raw_output === "" && failure.error.includes("Unexpected EOF")
+            ? "The extraction model returned an empty answer. Check the Chronicle connection profile and provider logs."
+            : failure.error.replace(
+                "Failed to parse tracker response:",
+                "Failed to parse JSON object:",
+              );
+        return { status: "failed", progress: { ...progress, last_error: reason } };
+      }
+    }
     return {
       status: state?.rebuild_status ?? "idle",
       progress: state?.rebuild_progress ?? null,
@@ -281,7 +301,7 @@ export class ChronicleRebuildManager {
           // failing the whole rebuild.
           const failed = this.repos.chronicle
             .listFailures(chatId)
-            .some((row) => row.seq_from === window.seq_from && row.seq_to === window.seq_to);
+            .findLast((row) => row.seq_from === window.seq_from && row.seq_to === window.seq_to);
           if (!failed) {
             continue;
           }
@@ -293,7 +313,7 @@ export class ChronicleRebuildManager {
               errors: 1,
               current_from: window.seq_from,
               current_to: window.seq_to,
-              last_error: "Extraction failed",
+              last_error: failed.error,
               finished_at: new Date().toISOString(),
             },
           });

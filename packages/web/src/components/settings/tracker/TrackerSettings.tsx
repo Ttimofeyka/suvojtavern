@@ -15,7 +15,7 @@ import {
   type TrackerConfig,
 } from "../../../lib/tracker-config";
 import { usePlugins } from "../../../stores/plugins";
-import { RotateCcw } from "../../ui/icons";
+import { Layers, RotateCcw, ShieldCheck, Zap } from "../../ui/icons";
 import "../../../styles/tracker.css";
 import { SettingsError, SettingsLoading, SettingsSaved } from "../SettingsStates";
 import { StepperRow } from "../Stepper";
@@ -415,6 +415,204 @@ export default function TrackerSettings() {
                     restores the built-in Suvoj Tracker prompt.
                   </span>
                 </div>
+              </div>
+            </fieldset>
+          </section>
+
+          {config.mechanism === "suvoj-tracker" && (
+            <section className="set-card">
+              <header className="set-card-head">
+                <div className="set-card-heading">
+                  <h3 className="set-card-title" id="tracker-strategy">
+                    Generation strategy
+                  </h3>
+                  <span className="set-card-desc">
+                    Every swipe still gets a complete snapshot. Choose how much the model rewrites.
+                  </span>
+                </div>
+              </header>
+              <fieldset className="set-fields" disabled={off} aria-labelledby="tracker-strategy">
+                <div className="set-rows">
+                  <div className="tracker-strategies">
+                    {(
+                      [
+                        {
+                          id: "full",
+                          name: "Full",
+                          Icon: Layers,
+                          hint: "Rewrite the whole snapshot every time. Best for models that struggle with updates.",
+                        },
+                        {
+                          id: "adaptive",
+                          name: "Adaptive",
+                          Icon: ShieldCheck,
+                          hint: "Write changes only. Refresh the whole scene periodically and after long gaps to catch missed details.",
+                        },
+                        {
+                          id: "delta",
+                          name: "Delta",
+                          Icon: Zap,
+                          hint: "Write changes whenever possible. Skip scheduled refreshes for shorter replies on long chats.",
+                        },
+                      ] as const
+                    ).map(({ id, name, Icon, hint }) => (
+                      <label key={id} className="tracker-strategy">
+                        <span>
+                          <Icon size={17} aria-hidden="true" />
+                          {name}
+                          <input
+                            type="radio"
+                            name="tracker-generation-mode"
+                            checked={config.generation_mode === id}
+                            onChange={() => edit({ generation_mode: id })}
+                          />
+                        </span>
+                        {id === "adaptive" && <strong>Recommended</strong>}
+                        {hint}
+                      </label>
+                    ))}
+                  </div>
+                  <div className="tracker-strategy-note">
+                    <Zap size={18} aria-hidden="true" />
+                    <div>
+                      <b>Fewer output tokens, same scene details</b>
+                      <p>
+                        If Elena sits down, Adaptive and Delta can update just her posture. The
+                        tracker keeps her outfit and voice exactly as stored. Shorter replies can
+                        finish faster and cost less, even though the model still reads the previous
+                        snapshot.
+                      </p>
+                      {config.include_last_trackers === 0 ? (
+                        <p>
+                          <b>Updates are unavailable:</b> set “Include last trackers” to at least 1.
+                        </p>
+                      ) : (
+                        <p>
+                          Without a compatible previous snapshot, both modes start with a full one.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {config.generation_mode === "adaptive" && (
+                    <StepperRow
+                      label="Full refresh interval"
+                      hint="Tracked positions between full refreshes. 0 turns off scheduled refreshes."
+                      value={config.full_refresh_interval}
+                      min={0}
+                      onChange={(value) => edit({ full_refresh_interval: value })}
+                    />
+                  )}
+                  {config.generation_mode !== "full" && (
+                    <label className="set-row switch-row" htmlFor="tracker-retry-full">
+                      <span className="set-row-main">
+                        <span className="set-row-label">Retry with a full snapshot</span>
+                        <span className="set-row-hint">
+                          If an update is invalid, request the full scene once more. This uses extra
+                          tokens.
+                        </span>
+                      </span>
+                      <span className="switch">
+                        <input
+                          id="tracker-retry-full"
+                          type="checkbox"
+                          className="switch-input"
+                          checked={config.retry_full}
+                          onChange={(event) => edit({ retry_full: event.currentTarget.checked })}
+                        />
+                        <span className="switch-track">
+                          <span className="switch-thumb" />
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                </div>
+              </fieldset>
+            </section>
+          )}
+
+          <section className="set-card">
+            <header className="set-card-head">
+              <div className="set-card-heading">
+                <h3 className="set-card-title">Chronicle context</h3>
+              </div>
+            </header>
+            <fieldset className="set-fields" disabled={off}>
+              <div className="set-rows">
+                <label className="set-row switch-row" htmlFor="tracker-chronicle">
+                  <span className="set-row-main">
+                    <span className="set-row-label">Use Chronicle memories</span>
+                    <span className="set-row-hint">
+                      When Chronicle is active, the built-in tracker sends relevant history to its
+                      connection profile.
+                    </span>
+                  </span>
+                  <span className="switch">
+                    <input
+                      id="tracker-chronicle"
+                      type="checkbox"
+                      className="switch-input"
+                      checked={config.use_chronicle}
+                      onChange={(event) => edit({ use_chronicle: event.currentTarget.checked })}
+                    />
+                    <span className="switch-track">
+                      <span className="switch-thumb" />
+                    </span>
+                  </span>
+                </label>
+                {config.use_chronicle && (
+                  <>
+                    <div className="set-row">
+                      <span className="set-row-main">
+                        <span className="set-row-label">Context mode</span>
+                        <span className="set-row-hint">
+                          Adaptive uses less context when the last snapshot is recent.
+                        </span>
+                      </span>
+                      <select
+                        className="select tracker-select"
+                        aria-label="Chronicle context mode"
+                        value={config.chronicle_mode}
+                        onChange={(event) =>
+                          edit({
+                            chronicle_mode: event.currentTarget
+                              .value as TrackerConfig["chronicle_mode"],
+                          })
+                        }
+                      >
+                        <option value="adaptive">Adaptive (default)</option>
+                        <option value="always_extended">Always extended</option>
+                      </select>
+                    </div>
+                    <StepperRow
+                      label="Cold start tokens"
+                      hint="Chronicle token budget when there is no previous snapshot"
+                      value={config.chronicle_cold_tokens}
+                      min={1}
+                      onChange={(value) => edit({ chronicle_cold_tokens: value })}
+                    />
+                    <StepperRow
+                      label="Catch-up tokens"
+                      hint="Chronicle token budget after a long gap between snapshots"
+                      value={config.chronicle_catchup_tokens}
+                      min={1}
+                      onChange={(value) => edit({ chronicle_catchup_tokens: value })}
+                    />
+                    <StepperRow
+                      label="Normal tokens"
+                      hint="Chronicle token budget for routine snapshot updates"
+                      value={config.chronicle_normal_tokens}
+                      min={1}
+                      onChange={(value) => edit({ chronicle_normal_tokens: value })}
+                    />
+                    <StepperRow
+                      label="Gap threshold"
+                      hint="Gap in messages since the last snapshot that triggers catch-up"
+                      value={config.chronicle_gap_threshold}
+                      min={1}
+                      onChange={(value) => edit({ chronicle_gap_threshold: value })}
+                    />
+                  </>
+                )}
               </div>
             </fieldset>
           </section>

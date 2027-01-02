@@ -50,6 +50,8 @@ export type GenerateEvent =
       type: "tracker";
       ok: true;
       snapshot: TrackerSnapshotDto;
+      /** Previous selected full snapshot, beside the current snapshot. */
+      previous_data?: Record<string, unknown> | null;
       render: { html: string; css: string };
     }
   | { type: "tracker"; ok: false; error: string }

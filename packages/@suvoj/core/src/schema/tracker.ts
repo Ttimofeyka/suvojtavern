@@ -141,6 +141,10 @@ export const trackerConfigSchema = z.object({
   auto_mode: z
     .enum(["after_reply", "before_reply", "after_user_message", "manual"])
     .catch("after_reply"),
+  /** Opt in to sparse model replies; persisted snapshots are always complete. */
+  generation_mode: z.enum(["full", "adaptive", "delta"]).catch("full"),
+  full_refresh_interval: z.number().int().min(0).catch(20),
+  retry_full: z.boolean().catch(true),
   /** Connection profile for the tracker generator; '' → default profile. */
   profile_id: z.string().catch(""),
   system_prompt: z.string().catch(DEFAULT_TRACKER_SYSTEM_PROMPT),
@@ -152,6 +156,13 @@ export const trackerConfigSchema = z.object({
    * recover a detail the off-stage cap dropped.
    */
   include_last_trackers: z.number().int().min(0).catch(2),
+  /** Chronicle context budgets are independent of the response token limit. */
+  use_chronicle: z.boolean().catch(true),
+  chronicle_mode: z.enum(["adaptive", "always_extended"]).catch("adaptive"),
+  chronicle_cold_tokens: z.number().int().min(1).catch(4096),
+  chronicle_catchup_tokens: z.number().int().min(1).catch(2048),
+  chronicle_normal_tokens: z.number().int().min(1).catch(768),
+  chronicle_gap_threshold: z.number().int().min(1).catch(20),
   /** Tracker generation max_tokens override. */
   max_response_tokens: z.number().int().min(1).catch(8192),
   /** When true, tracker UI is hidden (snapshots still inject into prompts). */

@@ -128,6 +128,7 @@ export interface ChronicleConfig {
   extraction_user_prompt: string;
   head_template: string;
   extraction_max_tokens: number;
+  extraction_reasoning_tokens: number;
 }
 
 export const CHRONICLE_DEFAULTS: ChronicleConfig = {
@@ -166,6 +167,7 @@ export const CHRONICLE_DEFAULTS: ChronicleConfig = {
   extraction_user_prompt: DEFAULT_CHRONICLE_EXTRACTION_USER_PROMPT,
   head_template: DEFAULT_CHRONICLE_HEAD_TEMPLATE,
   extraction_max_tokens: 2048,
+  extraction_reasoning_tokens: 0,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -347,6 +349,13 @@ export function normalizeChronicleConfig(value: unknown): ChronicleConfig {
       false,
     ),
     head_template: strOf(raw, "head_template", DEFAULT_CHRONICLE_HEAD_TEMPLATE, false),
+    extraction_reasoning_tokens: intOf(
+      raw,
+      "extraction_reasoning_tokens",
+      CHRONICLE_DEFAULTS.extraction_reasoning_tokens,
+      0,
+      32768,
+    ),
     extraction_max_tokens: intOf(
       raw,
       "extraction_max_tokens",

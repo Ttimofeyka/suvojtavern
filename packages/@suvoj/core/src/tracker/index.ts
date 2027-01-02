@@ -12,9 +12,11 @@
  */
 
 export * from "./defaults";
+export { canUseDelta, supportsDelta } from "./delta";
 export * from "./injection";
 export * from "./mechanism-suvoj-tracker";
 export * from "./parser";
 export * from "./parts";
 export * from "./registry";
 export * from "./schema-to-example";
+export * from "./voice";

@@ -1317,15 +1317,13 @@
   opacity: 0.4;
 }
 
-/* Chat-wide clear: a normal bordered button pinned to the panel's trailing
-   edge, below the frame — kept apart from the per-message trash in the head
-   so the two destructive scopes never read as one control. Always visible
-   once the payload loads, independent of the shown swipe. */
-.tracker-clear {
-  align-self: flex-end;
+/* Wrap rather than squeezing the two actions in a narrow drawer. */
+.tracker-actions {
+  display: flex;
   flex: none;
-  padding: 5px 10px;
-  font-size: var(--fs-caption);
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 /* The rendered template fills the rest of the drawer. */

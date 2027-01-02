@@ -22,7 +22,8 @@ export const DEFAULT_TRACKER_SYSTEM_PROMPT = `You are a Scene Tracker Assistant.
 Key instructions:
 * Copy, do not re-derive. Except for "knows", copy unchanged fields verbatim from the previous tracker. Never re-infer pronouns, voice, or identity from a name, role, or description.
 * Pronouns are facts. Copy them from the previous tracker or the card. If a new character's pronouns are not stated, record them once and keep them for the rest of the chat.
-* Present characters get the block: name, pronouns, outfit, posture, wants, knows, and voice once established. "posture" includes how put-together or disheveled the character appears; there is no separate state-of-dress field.
+* Present characters get the block: name, pronouns, outfit, posture, wants, knows, and voice. "posture" includes how put-together or disheveled the character appears; there is no separate state-of-dress field.
+* "voice" is stable speaking style only: register, rhythm, vocabulary, and lasting verbal tics. Always include it for present characters; write "unknown" only when no speech evidence exists. Never put specific quotes, addressees, relationship labels, or scene events there. Remove such details if an older voice entry contains them, but keep the general style.
 * Off-stage characters get at most five entries, each as name + pronouns + one line of current activity. Do not re-describe their outfit, posture, or agenda. Update the activity line only when the recent narrative establishes it; otherwise copy it verbatim. Do not invent off-screen events that are absent from the transcript and previous tracker.
 * knownCast is a names-only list of up to 20 named characters established in the chat, ordered oldest first. Add new names while there is room; once it holds 20 names, leave it unchanged.
 * Treat the newest tracker as the baseline; use older snapshots only to recover relevant missing details.
@@ -99,10 +100,10 @@ export const DEFAULT_TRACKER_SCHEMA: Record<string, unknown> = {
           voice: {
             type: "string",
             description:
-              "One line of speech style: register, rhythm, vocabulary. Copy verbatim once established.",
+              "One line of stable speech style: register, rhythm, vocabulary. Always include for present characters; use 'unknown' if not established. Never include specific quotes, addressees, relationship labels, or scene events. Strip such details from older entries while keeping the general style.",
           },
         },
-        required: ["name", "pronouns", "outfit", "posture", "wants", "knows"],
+        required: ["name", "pronouns", "outfit", "posture", "wants", "knows", "voice"],
       },
     },
     offstage: {

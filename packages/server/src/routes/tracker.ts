@@ -69,8 +69,25 @@ export function trackerRoutes(deps: RouteDeps): Hono {
     if (!deps.repos.chats.get(chatId)) {
       return c.json({ error: "Chat not found" }, 404);
     }
+    // Existing clients POST without a body. Only an explicit boolean can
+    // request a rebuild, which discards prior snapshots from the prompt.
+    const raw = await c.req.text();
+    const parsed = parseJsonBody(
+      z.object({
+        rebuild_from_chronicle: z.boolean().optional(),
+        force_full: z.boolean().optional(),
+      }),
+      raw ? await c.req.json().catch(() => null) : {},
+    );
+    if (!parsed.ok) {
+      return c.json(parsed.error, 400);
+    }
     try {
-      await generateTrackerSnapshot(deps, chatId, { signal: c.req.raw.signal });
+      await generateTrackerSnapshot(deps, chatId, {
+        signal: c.req.raw.signal,
+        rebuildFromChronicle: parsed.value.rebuild_from_chronicle,
+        force_full: parsed.value.force_full,
+      });
     } catch (err) {
       const { status, body } = trackerErrorResponse(err);
       return c.json(body, status);

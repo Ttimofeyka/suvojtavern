@@ -24,6 +24,38 @@ function objectSchema(names: string[]): Record<string, unknown> {
   return { title: "T", type: "object", properties, required: names };
 }
 
+describe("normalizeTrackerConfig Chronicle context", () => {
+  it("fills legacy configs without resetting existing settings", () => {
+    expect(normalizeTrackerConfig({ enabled: true })).toMatchObject({
+      enabled: true,
+      use_chronicle: true,
+      generation_mode: "full",
+      full_refresh_interval: 20,
+      retry_full: true,
+      chronicle_mode: "adaptive",
+      chronicle_cold_tokens: 4096,
+      chronicle_catchup_tokens: 2048,
+      chronicle_normal_tokens: 768,
+      chronicle_gap_threshold: 20,
+    });
+  });
+
+  it("preserves overrides while replacing invalid values per field", () => {
+    const config = {
+      use_chronicle: false,
+      chronicle_mode: "always_extended",
+      chronicle_cold_tokens: 8192,
+      chronicle_catchup_tokens: 3072,
+      chronicle_normal_tokens: 512,
+      chronicle_gap_threshold: 10,
+    };
+    expect(normalizeTrackerConfig(config)).toMatchObject(config);
+    expect(
+      normalizeTrackerConfig({ ...config, chronicle_mode: "other", chronicle_gap_threshold: -1 }),
+    ).toMatchObject({ ...config, chronicle_mode: "adaptive", chronicle_gap_threshold: 20 });
+  });
+});
+
 describe("normalizeTrackerConfig injection format", () => {
   it("parses a stored plain format", () => {
     const config = normalizeTrackerConfig({ injection: { format: "plain" } });
